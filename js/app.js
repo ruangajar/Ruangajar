@@ -1213,7 +1213,9 @@ function classTabs(acc) {
   if (p.includes('absensi')) tabs.push({ id: 'absensi', label: 'Absensi' });
   if (p.includes('absensi') || acc.isStudent) tabs.push({ id: 'sesi', label: 'Sesi kelas' });
   if (p.includes('nilai')) tabs.push({ id: 'nilai', label: 'Nilai' });
+  if (acc.isStudent && acc.kesan && acc.kesan.dibuka) tabs.push({ id: 'kesan', label: 'Kesan & pesan', alert: !acc.kesan.sudah });
   if (acc.isStudent) tabs.push({ id: 'nilai-saya', label: 'Nilai saya' });
+  if (p.includes('nilai')) tabs.push({ id: 'kesan', label: 'Kesan & pesan' });
   if (acc.isOwner || acc.isStudent) tabs.push({ id: 'penghargaan', label: acc.isOwner ? 'Penghargaan' : 'Sertifikat' });
   if (acc.isOwner || acc.isPj || p.length) tabs.push({ id: 'kehadiran-dosen', label: 'Kehadiran dosen' });
   if (acc.isStudent) tabs.push({ id: 'absensi-saya', label: 'Absensi saya' });
@@ -1264,7 +1266,7 @@ function drawClassHead(d) {
       <i class="bi ${x.penting ? 'bi-megaphone-fill' : 'bi-megaphone'}"></i>
       <div class="min-w-0 flex-grow-1"><div class="fw-bold">${esc(x.judul)} ${x.penting ? badge('Penting', 'b-warn') : ''}</div><div class="ann-isi ann-clamp">${esc(x.isi)}</div>
         ${d.pengumuman.length > 1 ? `<div class="small-ss fw-600 mt-1" style="color:var(--accent-strong)">+${d.pengumuman.length - 1} pengumuman lainnya</div>` : ''}</div></div>`).join('')}`;
-  $('#tabsBar').innerHTML = `<div class="tabs-pill" role="tablist">${tabs.map(t => `<button role="tab" aria-selected="${t.id === tab}" class="${t.id === tab ? 'active' : ''}" onclick="switchClassTab('${t.id}')">${esc(t.label)}</button>`).join('')}</div>`;
+  $('#tabsBar').innerHTML = `<div class="tabs-pill" role="tablist">${tabs.map(t => `<button role="tab" aria-selected="${t.id === tab}" class="${t.id === tab ? 'active' : ''}" onclick="switchClassTab('${t.id}')">${esc(t.label)}${t.alert ? ' <i class="bi bi-circle-fill" style="font-size:.5rem;color:var(--warn);vertical-align:middle" aria-label="perlu diisi"></i>' : ''}</button>`).join('')}</div>`;
   const act = $('#tabsBar .tabs-pill button.active'); if (act && act.scrollIntoView) act.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
@@ -1283,7 +1285,7 @@ async function loadClassTab(tab) {
   const fns = {
     timeline: renderTimelineTab, tugas: renderTugasTab, absensi: renderAbsensiTab, 'absensi-saya': renderAbsensiSayaTab,
     anggota: renderAnggotaTab, kelompok: renderKelompokTab, pengaturan: renderPengaturanTab,
-    nilai: renderNilaiTab, 'kehadiran-dosen': renderKehadiranDosenTab, pengumuman: renderPengumumanTab, 'nilai-saya': renderNilaiSayaTab, sesi: renderSesiTab, penghargaan: renderPenghargaanTab
+    nilai: renderNilaiTab, 'kehadiran-dosen': renderKehadiranDosenTab, pengumuman: renderPengumumanTab, 'nilai-saya': renderNilaiSayaTab, sesi: renderSesiTab, penghargaan: renderPenghargaanTab, kesan: renderKesanTab
   };
   if (!fns[tab]) tab = 'timeline';
   try { await fns[tab](body, d); } catch (e) { body.innerHTML = errorBlock(e, `loadClassTab('${tab}')`); }
@@ -2569,6 +2571,8 @@ async function renderPengaturanTab(body, d) {
             <div class="col-sm-4"><label class="form-label" for="stSelesai">Jam selesai</label><input class="form-control" id="stSelesai" type="time" value="${esc(c.jam_selesai || '')}" ${ro ? 'disabled' : ''}></div>
             <div class="col-sm-6"><label class="form-label" for="stPoin">Nilai kehadiran saat terlambat (0–100)</label><input class="form-control" id="stPoin" type="number" min="0" max="100" value="${esc(c.poin_terlambat === '' || c.poin_terlambat === undefined ? 100 : c.poin_terlambat)}" ${ro ? 'disabled' : ''}>
               <div class="form-text">Hadir = 100. Izin dan sakit tidak dihitung.</div></div>
+            <div class="col-sm-6"><label class="form-label" for="stKesan">Kesan &amp; pesan dibuka setelah (pertemuan)</label><input class="form-control" id="stKesan" type="number" min="0" max="40" value="${esc(c.kesan_min === '' || c.kesan_min === undefined ? 16 : c.kesan_min)}" ${ro ? 'disabled' : ''}>
+              <div class="form-text">Setelah sebanyak ini pertemuan terlaksana, mahasiswa wajib mengisi kesan &amp; pesan untuk melihat nilai akhir. Isi 0 untuk menonaktifkan.</div></div>
             ${!ro ? `<div class="col-12 text-end"><button class="btn btn-ink btn-sm" type="submit">Simpan pengaturan absensi</button></div>` : ''}
           </form></div>
       </div>
@@ -2600,7 +2604,7 @@ async function renderPengaturanTab(body, d) {
       e.preventDefault();
       await withBtn(e.target.querySelector('button[type=submit]'), async () => {
         try {
-          const r = await api('class.update', Object.assign({}, c, { qr_interval_detik: $('#stInt').value, batas_terlambat_menit: $('#stLate').value, poin_terlambat: $('#stPoin').value, jadwal_hari: $('#stHari').value, jam_mulai: $('#stMulai').value, jam_selesai: $('#stSelesai').value }));
+          const r = await api('class.update', Object.assign({}, c, { qr_interval_detik: $('#stInt').value, batas_terlambat_menit: $('#stLate').value, poin_terlambat: $('#stPoin').value, kesan_min: $('#stKesan').value, jadwal_hari: $('#stHari').value, jam_mulai: $('#stMulai').value, jam_selesai: $('#stSelesai').value }));
           Object.assign(d.cls, r); toast('Pengaturan absensi disimpan', '', 'success');
         } catch (err) { toastErr(err); }
       });
@@ -3464,7 +3468,20 @@ async function printLecturerPdf(btn) {
 
 function missingComps(g) { return g.weights.filter(w => w.bobot_persen > 0 && (g.comps[w.komponen] === null || g.comps[w.komponen] === undefined)).map(w => w.short || w.label); }
 
+function kesanLockedHtml(g, onclick) {
+  return `<div class="ss-card ${onclick ? 'class-card' : ''}" ${onclick ? `role="button" tabindex="0" onclick="${onclick}" onkeydown="if(event.key==='Enter')this.click()"` : ''}>
+    <div class="d-flex align-items-start gap-3 mb-3">
+      <div class="sched-thumb" style="width:52px;height:52px">${coverSVG(g.class_id, g.warna)}</div>
+      <div class="flex-grow-1 min-w-0"><div class="fw-bold text-truncate">${esc(g.nama_kelas)}</div><div class="small-ss text-secondary-ss text-truncate">${esc(g.mata_kuliah)}</div></div>
+      <div class="text-end">${badge('Terkunci', 'b-warn', 'bi-lock')}</div></div>
+    <div class="empty-state py-3"><i class="bi bi-chat-heart" style="font-size:1.8rem"></i>
+      <p class="mb-2 mt-2"><b>Isi kesan &amp; pesan dulu</b> untuk melihat nilai akhir.</p>
+      <p class="small-ss text-secondary-ss mb-3">Perkuliahan sudah melewati ${esc(g.kesan.min)} pertemuan. Kesan dan pesanmu membantu dosen memperbaiki kelas berikutnya.</p>
+      <button class="btn btn-ink btn-sm" onclick="event.stopPropagation();navigateTo('kelas-detail',{class_id:'${g.class_id}',tab:'kesan'})"><i class="bi bi-pencil"></i> Isi kesan &amp; pesan</button></div></div>`;
+}
+
 function gradeCardHtml(g, onclick) {
+  if (g.terkunci_kesan) return kesanLockedHtml(g, null);
   const miss = missingComps(g);
   return `<div class="ss-card ${onclick ? 'class-card' : ''}" ${onclick ? `role="button" tabindex="0" onclick="${onclick}" onkeydown="if(event.key==='Enter')this.click()"` : ''}>
     <div class="d-flex align-items-start gap-3 mb-3">
@@ -3489,6 +3506,7 @@ async function renderNilaiSayaTab(body, d) {
   await swr('grade.mine', { class_id: d.cls.class_id }, list => {
     const g = list[0];
     if (!g) { body.innerHTML = emptyState('Belum ada data nilai', ''); return; }
+    if (g.terkunci_kesan) { body.innerHTML = `<div class="row"><div class="col-lg-6">${kesanLockedHtml(g, null)}</div></div>`; return; }
     body.innerHTML = `<div class="row g-3"><div class="col-lg-6">${rincianCardHtml(g)}</div>
       <div class="col-lg-6"><div class="ss-card"><div class="card-head"><h2>Nilai tugas</h2></div>
         ${g.tugas && g.tugas.length ? g.tugas.map(t => `<div class="item-row clickable" role="button" tabindex="0" onclick="navigateTo('tugas-detail',{assignment_id:'${t.assignment_id}'})" onkeydown="if(event.key==='Enter')this.click()">
@@ -3497,6 +3515,55 @@ async function renderNilaiSayaTab(body, d) {
           ${t.skor !== null ? badge(fmtScore(t.skor) + ' / ' + t.nilai_maks, 'b-ok') : subStatusBadge(t.status)}</div>`).join('') : '<p class="small-ss text-muted-ss mb-0">Belum ada tugas.</p>'}
         <p class="small-ss text-muted-ss mt-3 mb-0">Tugas yang lewat tenggat tanpa pengiriman dihitung 0. UTS dan UAS diisi dosen.</p></div></div></div>`;
   }, { scope: 'tab', empty: () => { body.innerHTML = skeleton('list'); } });
+}
+
+// ════════════════════════════════════════════════════════
+// BAGIAN 27b: KESAN & PESAN (syarat membuka nilai akhir)
+// ════════════════════════════════════════════════════════
+
+async function renderKesanTab(body, d) {
+  const id = d.cls.class_id;
+  if (d.access.isStudent) {
+    await swr('kesan.mine', { class_id: id }, r => drawKesanMhs(body, d, r), { scope: 'tab', empty: () => { body.innerHTML = skeleton('list'); } });
+  } else {
+    await swr('kesan.list', { class_id: id }, r => drawKesanDosen(body, d, r), { scope: 'tab', empty: () => { body.innerHTML = skeleton('list'); } });
+  }
+}
+
+function drawKesanMhs(body, d, r) {
+  const id = d.cls.class_id, done = r.state.sudah;
+  body.innerHTML = `<div class="row"><div class="col-lg-7"><div class="ss-card">
+    <div class="card-head"><h2>Kesan &amp; pesan</h2>${done ? badge('Sudah diisi', 'b-ok', 'bi-check-circle') : badge('Wajib diisi', 'b-warn')}</div>
+    <p class="small-ss text-secondary-ss">Perkuliahan ${esc(d.cls.nama_kelas)} sudah melewati ${esc(r.state.min)} pertemuan. ${done ? 'Terima kasih! Nilai akhirmu sudah terbuka di tab <b>Nilai saya</b>. Kamu masih bisa memperbarui isiannya.' : 'Isi kesan dan pesan di bawah untuk membuka nilai akhirmu. Dosen yang membaca; jujur dan sopan ya.'}</p>
+    <form id="ksForm" novalidate>
+      <div class="mb-3"><label class="form-label" for="ksKesan">Kesan selama mengikuti kuliah</label>
+        <textarea class="form-control" id="ksKesan" rows="4" maxlength="2000" required placeholder="Apa yang kamu rasakan dan pelajari selama kuliah ini?">${esc(r.kesan)}</textarea><div class="form-text">Minimal 10 karakter.</div></div>
+      <div class="mb-3"><label class="form-label" for="ksPesan">Pesan &amp; saran untuk dosen / kelas berikutnya</label>
+        <textarea class="form-control" id="ksPesan" rows="4" maxlength="2000" required placeholder="Apa yang perlu dipertahankan atau diperbaiki?">${esc(r.pesan)}</textarea><div class="form-text">Minimal 10 karakter.</div></div>
+      <div class="text-end"><button class="btn btn-ink" type="submit" data-loading="Menyimpan…"><i class="bi bi-send"></i> ${done ? 'Perbarui' : 'Kirim &amp; lihat nilai'}</button></div>
+    </form></div></div></div>`;
+  $('#ksForm').onsubmit = async e => {
+    e.preventDefault();
+    const kesan = $('#ksKesan').value.trim(), pesan = $('#ksPesan').value.trim();
+    if (kesan.length < 10 || pesan.length < 10) return toast('Isian terlalu singkat', 'Kesan dan pesan masing-masing minimal 10 karakter.', 'warning');
+    await withBtn(e.target.querySelector('button[type=submit]'), async () => {
+      try {
+        await api('kesan.save', { class_id: id, kesan, pesan });
+        toast(done ? 'Kesan & pesan diperbarui' : 'Terima kasih!', done ? '' : 'Nilai akhirmu sudah terbuka.', 'success');
+        delete AppState.classCache[id];
+        navigateTo('kelas-detail', { class_id: id, tab: done ? 'kesan' : 'nilai-saya' }, { noHistory: true });
+      } catch (err) { toastErr(err); }
+    });
+  };
+}
+
+function drawKesanDosen(body, d, r) {
+  body.innerHTML = `<div class="ss-card mb-3"><div class="card-head"><h2>Kesan &amp; pesan mahasiswa</h2>${badge(r.sudah + ' / ' + r.total + ' sudah mengisi', r.sudah === r.total && r.total ? 'b-ok' : 'b-muted')}</div>
+    <p class="small-ss text-secondary-ss mb-0">${r.state.min > 0 ? (r.state.dibuka ? 'Menu sudah terbuka untuk mahasiswa. Mereka harus mengisi dulu sebelum nilai akhir tampil.' : `Menu terbuka setelah ${r.state.min} pertemuan terlaksana (sekarang ${r.state.lewat}).`) : 'Fitur dinonaktifkan di Pengaturan kelas (batas pertemuan = 0).'}</p></div>
+    ${r.items.length ? `<div class="row g-3">${r.items.map(x => `<div class="col-lg-6"><div class="ss-card h-100">
+      <div class="d-flex align-items-start gap-2 mb-2"><div class="flex-grow-1 min-w-0"><div class="fw-bold text-truncate">${esc(x.nama)}</div><div class="small-ss text-muted-ss">${esc(x.npm)}</div></div>${x.sudah ? badge('Sudah', 'b-ok') : badge('Belum', 'b-muted')}</div>
+      ${x.sudah ? `<div class="small-ss fw-600">Kesan</div><div class="ann-isi mb-2">${esc(x.kesan)}</div><div class="small-ss fw-600">Pesan</div><div class="ann-isi">${esc(x.pesan)}</div><div class="small-ss text-muted-ss mt-2">${esc(fmtDateTime(x.waktu))}</div>` : '<p class="small-ss text-muted-ss mb-0">Belum mengisi.</p>'}</div></div>`).join('')}</div>`
+      : emptyState('Belum ada mahasiswa', '')}`;
 }
 
 // ════════════════════════════════════════════════════════
@@ -5195,6 +5262,7 @@ function rincianFinalHtml(g) {
 
 /** Kartu "Nilai saya" untuk satu kelas, tiap komponen bisa dibuka untuk melihat asal nilainya. */
 function rincianCardHtml(g) {
+  if (g.terkunci_kesan) return kesanLockedHtml(g, null);
   if (!g.rincian) return gradeCardHtml(g, null);                                 // server lama: tampilan ringkas
   return `<div class="ss-card">
     <div class="d-flex align-items-start gap-3 mb-3">
