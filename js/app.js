@@ -3306,7 +3306,7 @@ function drawAbsensiSaya(body, r) {
 AppState.examEdits = {}; // { user_id: { uts, uas } } — perubahan yang belum disimpan
 
 function fmtScore(v) { return v === null || v === undefined ? '–' : (Math.round(v * 10) / 10).toString().replace('.', ','); }
-function hurufCls(h) { return { A: 'b-ok', B: 'b-ok', C: 'b-warn', D: 'b-bad', E: 'b-bad' }[h] || 'b-muted'; }
+function hurufCls(h) { return { A: 'b-ok', B: 'b-ok', C: 'b-warn', D: 'b-bad', E: 'b-bad' }[String(h || '')[0]] || 'b-muted'; }
 
 async function renderNilaiTab(body, d) {
   AppState.examEdits = {};
