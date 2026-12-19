@@ -2569,9 +2569,9 @@ async function removeMember(userId) {
   catch (e) { toastErr(e); }
 }
 
-function createGroupPrompt() {
+function createGroupPrompt(manage) {
   const d = AppState.classCache[AppState.params.class_id];
-  const owner = d && d.access.isOwner;
+  const owner = !!(d && (d.access.isOwner || (manage === true && d.access.isPj)));
   const free = owner && AppState.groups ? AppState.groups.tanpa_kelompok : [];
   openModal({
     title: 'Kelompok baru',
@@ -2585,21 +2585,23 @@ function createGroupPrompt() {
   });
   $('#grSave').onclick = e => withBtn(e.currentTarget, async () => {
     try {
-      await api('group.create', { class_id: AppState.params.class_id, nama_kelompok: $('#grName').value.trim(), anggota: $$('.grp-mem:checked').map(c => c.value) });
-      closeModal(); toast('Kelompok dibuat', '', 'success'); loadClassTab(AppState.params.tab || 'anggota');
+      await api('group.create', { class_id: AppState.params.class_id, nama_kelompok: $('#grName').value.trim(), anggota: $$('.grp-mem:checked').map(c => c.value), kelola: owner });
+      closeModal(); toast('Kelompok dibuat', '', 'success'); loadClassTab(curGroupTab_());
     } catch (err) { toastErr(err); }
   });
 }
+/** Tab tempat pengelolaan kelompok berlangsung (dosen/asisten: Anggota; PJ mahasiswa: Kelompok). */
+function curGroupTab_() { return AppState.params.tab === 'kelompok' ? 'kelompok' : 'anggota'; }
 async function lockGroup(id, terkunci) {
-  try { await api('group.lock', { group_id: id, terkunci }); toast(terkunci ? 'Kelompok dikunci' : 'Kunci dibuka', terkunci ? 'Anggota tidak bisa keluar, pindah, atau ditambah.' : 'Anggota kini bisa diubah.', 'success'); loadClassTab('anggota'); } catch (e) { toastErr(e); }
+  try { await api('group.lock', { group_id: id, terkunci }); toast(terkunci ? 'Kelompok dikunci' : 'Kunci dibuka', terkunci ? 'Anggota tidak bisa keluar, pindah, atau ditambah.' : 'Anggota kini bisa diubah.', 'success'); loadClassTab(curGroupTab_()); } catch (e) { toastErr(e); }
 }
 async function deleteGroup(id) {
   if (!await confirmDialog('Hapus kelompok ini? Anggota menjadi tanpa kelompok.', { okText: 'Hapus', danger: true })) return;
-  try { await api('group.delete', { group_id: id }); toast('Kelompok dihapus', '', 'success'); loadClassTab('anggota'); } catch (e) { toastErr(e); }
+  try { await api('group.delete', { group_id: id }); toast('Kelompok dihapus', '', 'success'); loadClassTab(curGroupTab_()); } catch (e) { toastErr(e); }
 }
 async function moveMember(userId, toGroupId) {
-  try { await api('group.move', { class_id: AppState.params.class_id, user_id: userId, to_group_id: toGroupId }); toast(toGroupId ? 'Anggota dimasukkan ke kelompok' : 'Anggota dikeluarkan dari kelompok', '', 'success'); loadClassTab('anggota'); }
-  catch (e) { toastErr(e); loadClassTab('anggota'); }
+  try { await api('group.move', { class_id: AppState.params.class_id, user_id: userId, to_group_id: toGroupId }); toast(toGroupId ? 'Anggota dimasukkan ke kelompok' : 'Anggota dikeluarkan dari kelompok', '', 'success'); loadClassTab(curGroupTab_()); }
+  catch (e) { toastErr(e); loadClassTab(curGroupTab_()); }
 }
 
 /** Tab Kelompok untuk mahasiswa. */
@@ -2608,7 +2610,8 @@ async function renderKelompokTab(body, d) {
 }
 
 function drawKelompok(body, d, g) {
-  const ro = d.access.archived;
+  const ro = d.access.archived, pjMg = d.access.isPj && !ro;
+  AppState.groups = g;
   const mine = g.groups.find(x => x.group_id === g.my_group_id);
   body.innerHTML = `
     ${mine ? `<div class="ss-card highlight-card mb-3"><div class="d-flex align-items-center gap-2"><h3 class="mb-0 flex-grow-1">Kelompokmu: ${esc(mine.nama_kelompok)}</h3>
@@ -2621,7 +2624,11 @@ function drawKelompok(body, d, g) {
         <div class="d-flex align-items-center gap-2"><b class="flex-grow-1">${esc(x.nama_kelompok)}</b>${x.terkunci ? badge('Terkunci', 'b-muted', 'bi-lock') : ''}
           ${!mine && !x.terkunci && !ro ? `<button class="btn btn-soft btn-sm" onclick="joinGroup('${x.group_id}')">Gabung</button>` : ''}</div>
         <div class="small-ss text-secondary-ss mt-1">${x.anggota.length ? x.anggota.map(m => esc(m.nama)).join(', ') : 'Belum ada anggota'}</div></div></div>`).join('')}</div>`
-      : emptyState('Belum ada kelompok', 'Jadilah yang pertama membuat kelompok.')}`;
+      : emptyState('Belum ada kelompok', 'Jadilah yang pertama membuat kelompok.')}
+    ${pjMg ? `<div class="mt-4"><div class="card-head"><h2 class="section-title">Kelola kelompok (PJ mata kuliah)</h2>
+        <button class="btn btn-soft btn-sm" onclick="createGroupPrompt(true)"><i class="bi bi-plus-lg"></i> Kelompok &amp; pilih anggota</button></div>
+      <p class="small-ss text-secondary-ss">Sebagai PJ mata kuliah, kamu dapat membuat kelompok, memasukkan atau mengeluarkan anggota, mengunci, dan menghapus kelompok.</p>
+      <div id="groupBox">${groupsStaffHtml(g, true)}</div></div>` : ''}`;
 }
 async function joinGroup(id) { try { await api('group.join', { group_id: id }); toast('Bergabung ke kelompok', '', 'success'); loadClassTab('kelompok'); } catch (e) { toastErr(e); } }
 async function leaveGroup(id) {
