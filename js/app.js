@@ -5251,7 +5251,7 @@ async function exportLiveReport() {
 const AW_DESAIN = [
   { id: 'modern', nama: 'Modern Lavender', desk: 'Putih dengan pita ungu seperti tema Ruang Ajar — bersih dan segar.', mock: 'background:#fff;border:1px solid #d9d4f5;border-left:14px solid #7C6FE0;border-bottom:5px solid #7C6FE0' }
 ];
-const Aw = { classId: '', id: '', tipe: 'mahasiswa', def: null, kand: null, pilih: {}, ttdId: '', ttdUri: '', desain: 'modern', status: 'draft', bobot: {} };
+const Aw = { manual: false, classId: '', id: '', tipe: 'mahasiswa', def: null, kand: null, pilih: {}, ttdId: '', ttdUri: '', desain: 'modern', status: 'draft', bobot: {} };
 
 function certCardHtml(c) {
   return `<div class="ss-card ss-card-tight cert-card"><div class="d-flex align-items-start gap-3"><div class="item-icon" style="background:#fff4d6;color:#a8741a"><i class="bi bi-award"></i></div>
@@ -5277,10 +5277,14 @@ function drawPenghargaan(body, d, list) {
   const owner = d.access.isOwner, cid = d.cls.class_id;
   if (!owner) { body.innerHTML = list.length ? `<div class="row g-3">${list.map(x => `<div class="col-lg-6">${certCardHtml(x)}</div>`).join('')}</div>` : emptyState('Belum ada sertifikat', 'Sertifikat penghargaan dari dosen untuk kelas ini akan muncul di sini.'); return; }
   window.__awList = list;
-  body.innerHTML = `<div class="d-flex flex-wrap gap-2 align-items-center mb-3"><p class="small-ss text-secondary-ss mb-0">Hitung mahasiswa atau kelompok berprestasi, pilih penerima, lalu terbitkan sertifikat ke akun mereka.</p>
+  const pj = d.pj_info, pjReady = pj && pj.nama.length && !pj.sudah_ada && !d.access.archived;
+  body.innerHTML = `${pjReady ? `<div class="ss-card highlight-card mb-3"><div class="d-flex flex-wrap align-items-center gap-2"><div class="flex-grow-1"><div class="fw-bold"><i class="bi bi-heart"></i> Sertifikat apresiasi untuk PJ mata kuliah</div>
+        <div class="small-ss">${pj.lewat >= pj.target ? `Perkuliahan sudah mencapai ${pj.lewat} pertemuan. ` : `Baru ${pj.lewat} dari ${pj.target} pertemuan terlaksana. `}Beri tanda terima kasih untuk ${esc(pj.nama.join(', '))}: kalimat dan judulnya sudah disiapkan, tinggal Anda tinjau lalu terbitkan.</div></div>
+        <button class="btn btn-ink btn-sm" onclick="navigateTo('penghargaan-edit',{class_id:'${cid}',tipe:'pj'})"><i class="bi bi-award"></i> Buat sertifikat PJ</button></div></div>` : ''}
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3"><p class="small-ss text-secondary-ss mb-0">Hitung mahasiswa atau kelompok berprestasi, atau pilih manual, lalu terbitkan sertifikat ke akun mereka.</p>
       ${d.access.archived ? '' : `<button class="btn btn-ink btn-sm ms-md-auto" onclick="navigateTo('penghargaan-edit',{class_id:'${cid}'})"><i class="bi bi-plus-lg"></i> Penghargaan baru</button>`}</div>
     ${list.length ? `<div class="row g-3">${list.map(a => `<div class="col-lg-6"><div class="ss-card h-100"><div class="d-flex align-items-start gap-2"><div class="flex-grow-1 min-w-0"><div class="fw-bold">${esc(a.judul)}</div>
-        <div class="d-flex flex-wrap gap-1 mt-1">${badge(a.tipe === 'kelompok' ? 'Kelompok' : 'Individu', 'b-muted', a.tipe === 'kelompok' ? 'bi-people' : 'bi-person')}${badge((AW_DESAIN.find(x => x.id === a.desain) || {}).nama || a.desain, 'b-accent', 'bi-palette')}${a.status === 'terbit' ? badge('Terbit', 'b-ok', 'bi-check-circle') : badge('Draft', 'b-warn', 'bi-pencil')}</div>
+        <div class="d-flex flex-wrap gap-1 mt-1">${badge(a.tipe === 'kelompok' ? 'Kelompok' : a.tipe === 'pj' ? 'Apresiasi PJ' : 'Individu', 'b-muted', a.tipe === 'kelompok' ? 'bi-people' : a.tipe === 'pj' ? 'bi-heart' : 'bi-person')}${badge((AW_DESAIN.find(x => x.id === a.desain) || {}).nama || a.desain, 'b-accent', 'bi-palette')}${a.status === 'terbit' ? badge('Terbit', 'b-ok', 'bi-check-circle') : badge('Draft', 'b-warn', 'bi-pencil')}</div>
         <div class="small-ss text-secondary-ss mt-2">${a.jumlah_penerima} penerima${a.status === 'terbit' ? ' · terbit ' + esc(fmtDate(a.terbit_at)) : ''}</div></div></div>
       <div class="d-flex flex-wrap gap-2 mt-3"><button class="btn btn-soft btn-sm" onclick="openAwardWinners('${a.award_id}')"><i class="bi bi-people"></i> Penerima</button>
         <button class="btn btn-soft btn-sm" onclick="navigateTo('penghargaan-edit',{class_id:'${cid}',award_id:'${a.award_id}'})"><i class="bi bi-pencil"></i> Ubah</button>
@@ -5317,7 +5321,7 @@ function showCertPreview(r) {
 
 // ── Halaman pembuatan/ubah penghargaan ──
 async function renderPenghargaanEdit(params, c) {
-  Object.assign(Aw, { classId: params.class_id, id: params.award_id || '', tipe: 'mahasiswa', kand: null, pilih: {}, ttdId: '', ttdUri: '', desain: 'modern', status: 'draft', bobot: {}, def: null, minH: 0, top: 15 });
+  Object.assign(Aw, { manual: false, classId: params.class_id, id: params.award_id || '', tipe: params.tipe === 'pj' ? 'pj' : 'mahasiswa', kand: null, pilih: {}, ttdId: '', ttdUri: '', desain: 'modern', status: 'draft', bobot: {}, def: null, minH: 0, top: 15 });
   c.innerHTML = loadingBlock();
   try {
     const [def, ex] = await Promise.all([api('award.defaults', { class_id: Aw.classId }), Aw.id ? api('award.get', { award_id: Aw.id }) : Promise.resolve(null)]);
@@ -5329,12 +5333,32 @@ async function renderPenghargaanEdit(params, c) {
       f = { judul: a.judul, deskripsi: a.deskripsi, tempat: a.tempat, tanggal: a.tanggal, penandatangan: a.penandatangan, jabatan_ttd: a.jabatan_ttd, nip_ttd: a.nip_ttd };
       ex.winners.forEach(w => { const key = a.tipe === 'kelompok' ? w.group_id : w.user_id; Aw.pilih[key] = { nama: a.tipe === 'kelompok' ? w.group_nama : w.nama, peringkat: w.peringkat, skor: w.skor }; });
     }
+    if (!ex && Aw.tipe === 'pj') { f.judul = def.pj.judul; f.deskripsi = def.pj.deskripsi; }
     Aw.f = f;
     awDraw(c);
     if (Aw.ttdId) awLoadTtd();
+    if (!ex && Aw.tipe === 'pj') awLoadPj();
   } catch (e) { c.innerHTML = errorBlock(e, `navigateTo('penghargaan-edit',{class_id:'${params.class_id}'})`); }
 }
 function awSources() { return Aw.tipe === 'kelompok' ? Aw.def.sumber_kel : Aw.def.sumber_mhs; }
+/** Mode "Apresiasi PJ": semua PJ mata kuliah otomatis terpilih. */
+async function awLoadPj() {
+  try {
+    Aw.kand = await api('award.candidates', { class_id: Aw.classId, tipe: 'pj' });
+    Aw.pilih = {}; Aw.kand.kandidat.forEach(k => { Aw.pilih[k.ref_id] = { nama: k.nama, peringkat: Aw.def.pj.peringkat, skor: '' }; });
+    awDrawKand(); awDrawSel();
+  } catch (e) { toastErr(e); }
+}
+function awSetTipe(t) {
+  awRead();
+  const prev = Aw.tipe, dflJudul = { mahasiswa: 'Mahasiswa Berprestasi', kelompok: 'Kelompok Terbaik', pj: Aw.def.pj.judul };
+  const dflDesk = { mahasiswa: Aw.def.deskripsi, kelompok: Aw.def.deskripsi, pj: Aw.def.pj.deskripsi };
+  Aw.tipe = t; Aw.pilih = {}; Aw.kand = null; Aw.bobot = {}; Aw.manual = false;
+  if (Aw.f.judul === dflJudul[prev]) Aw.f.judul = dflJudul[t];
+  if (Aw.f.deskripsi === dflDesk[prev]) Aw.f.deskripsi = dflDesk[t];
+  awDraw();
+  if (t === 'pj') awLoadPj();
+}
 function awDraw(c) {
   c = c || container(); const f = Aw.f, cls = (AppState.classCache[Aw.classId] || {}).cls || {};
   const srcs = awSources();
@@ -5342,14 +5366,16 @@ function awDraw(c) {
       <button class="btn btn-soft btn-sm" onclick="navigateTo('kelas-detail',{class_id:'${Aw.classId}',tab:'penghargaan'})"><i class="bi bi-arrow-left"></i> Kembali</button></div>
     <div class="ss-card mb-3"><div class="card-head"><h2>1. Siapa yang dinilai?</h2></div>
       <div class="seg mb-3" id="awTipe" role="radiogroup" aria-label="Jenis penghargaan"><button type="button" data-t="mahasiswa" class="${Aw.tipe === 'mahasiswa' ? 'active' : ''}"><i class="bi bi-person"></i> Mahasiswa (individu)</button>
-        <button type="button" data-t="kelompok" class="${Aw.tipe === 'kelompok' ? 'active' : ''}" ${Aw.def.jumlah_kelompok ? '' : 'disabled title="Belum ada kelompok di kelas ini"'}><i class="bi bi-people"></i> Kelompok</button></div>
-      <div class="small-ss fw-600 mb-1">Dasar penilaian &amp; bobot (%)</div>
+        <button type="button" data-t="kelompok" class="${Aw.tipe === 'kelompok' ? 'active' : ''}" ${Aw.def.jumlah_kelompok ? '' : 'disabled title="Belum ada kelompok di kelas ini"'}><i class="bi bi-people"></i> Kelompok</button>
+        <button type="button" data-t="pj" class="${Aw.tipe === 'pj' ? 'active' : ''}" ${Aw.def.pj.jumlah ? '' : 'disabled title="Belum ada PJ mata kuliah di kelas ini"'}><i class="bi bi-heart"></i> Apresiasi PJ</button></div>
+      ${Aw.tipe === 'pj' ? `<p class="small-ss text-secondary-ss mb-0">Sertifikat ucapan terima kasih untuk mahasiswa yang menjadi PJ mata kuliah. Tanpa perhitungan nilai: semua PJ otomatis terpilih, dan Anda bebas mengubah judul serta kalimatnya di langkah 3.${Aw.def.pj.pertemuan.lewat < Aw.def.pj.pertemuan.target ? ` Perkuliahan baru ${Aw.def.pj.pertemuan.lewat} dari ${Aw.def.pj.pertemuan.target} pertemuan.` : ''}</p>` : `<div class="small-ss fw-600 mb-1">Dasar penilaian &amp; bobot (%)</div>
       <div class="row g-2 mb-2">${srcs.map(s => { const v = Aw.bobot[s.key] !== undefined ? Aw.bobot[s.key] : s.bobot; const off = s.ada === false;
         return `<div class="col-md-6 col-lg-4"><label class="form-label small-ss mb-1" for="aw_${esc(s.key)}">${esc(s.label)}${off ? ' <span class="text-muted-ss">(belum ada sesi kelas)</span>' : ''}</label><input class="form-control form-control-sm aw-w" id="aw_${esc(s.key)}" data-k="${esc(s.key)}" type="number" min="0" max="100" value="${off ? 0 : v}" ${off ? 'disabled' : ''}></div>`; }).join('')}</div>
       <div class="d-flex flex-wrap gap-3 align-items-end"><div><label class="form-label small-ss mb-1" for="awMin">Kehadiran minimal (%)</label><input class="form-control form-control-sm" id="awMin" type="number" min="0" max="100" value="${Aw.minH || 0}" style="width:110px"></div>
         <div><label class="form-label small-ss mb-1" for="awTop">Tampilkan teratas</label><select class="form-select form-select-sm" id="awTop" style="width:110px">${[10, 15, 25, 50].map(n => `<option ${n === (Aw.top || 15) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-        <button class="btn btn-ink" id="awHitung"><i class="bi bi-calculator"></i> Hitung kandidat</button></div>
-      <div class="form-text mt-2">Skor = Σ(bobot × nilai) ÷ Σ bobot, skala 0–100. Sumber yang belum tersedia diabaikan otomatis.</div></div>
+        <button class="btn btn-ink" id="awHitung"><i class="bi bi-calculator"></i> Hitung kandidat</button>
+        <button class="btn btn-soft" id="awSemua"><i class="bi bi-list-check"></i> Pilih manual</button></div>
+      <div class="form-text mt-2">Skor = Σ(bobot × nilai) ÷ Σ bobot, skala 0–100. Sumber yang belum tersedia diabaikan otomatis. Untuk penghargaan di luar nilai (mis. studi kasus paling mutakhir), tekan <b>Pilih manual</b> lalu ubah judul dan peringkatnya.</div>`}</div>
     <div class="ss-card mb-3"><div class="card-head"><h2>2. Pilih penerima</h2><div class="d-flex gap-2"><button class="btn btn-soft btn-sm" id="awTop3" ${Aw.kand ? '' : 'disabled'}>Pilih 3 teratas</button><button class="btn btn-ghost btn-sm" id="awClear">Kosongkan</button></div></div>
       <div id="awKand">${Aw.kand ? '' : '<p class="small-ss text-muted-ss mb-0">Tekan "Hitung kandidat" untuk melihat peringkat. Anda tetap bisa mengubah pilihan sebelum menyimpan.</p>'}</div>
       <hr><div class="small-ss fw-600 mb-1">Penerima terpilih <span id="awN"></span></div><div id="awSel"></div></div>
@@ -5379,8 +5405,8 @@ function awDrawTtd() { const b = $('#awTtdBox'); if (b) b.innerHTML = awTtdHtml(
 async function awLoadTtd() { try { const r = await api('file.get', { kind: 'ttd', id: Aw.ttdId }); Aw.ttdUri = `data:${r.mime || 'image/png'};base64,${r.base64}`; awDrawTtd(); } catch (e) { /* abaikan */ } }
 function awRead() {
   const f = Aw.f = { judul: $('#awJudul').value.trim(), deskripsi: $('#awDesk').value.trim(), tempat: $('#awTempat').value.trim(), tanggal: $('#awTgl').value, penandatangan: $('#awNama').value.trim(), jabatan_ttd: $('#awJab').value.trim(), nip_ttd: $('#awNip').value.trim() };
-  Aw.bobot = {}; $$('.aw-w').forEach(i => { if (!i.disabled) Aw.bobot[i.dataset.k] = Number(i.value || 0); });
-  Aw.minH = Number($('#awMin').value || 0); Aw.top = Number($('#awTop').value || 15);
+  if ($$('.aw-w').length) { Aw.bobot = {}; $$('.aw-w').forEach(i => { if (!i.disabled) Aw.bobot[i.dataset.k] = Number(i.value || 0); }); }
+  if ($('#awMin')) { Aw.minH = Number($('#awMin').value || 0); Aw.top = Number($('#awTop').value || 15); }
   return f;
 }
 function awPayload() {
@@ -5389,10 +5415,15 @@ function awPayload() {
     winners: Object.entries(Aw.pilih).map(([ref_id, v]) => ({ ref_id, peringkat: v.peringkat, skor: v.skor })) }, f);
 }
 function awBind() {
-  $$('#awTipe button').forEach(b => b.onclick = () => { if (b.disabled || Aw.tipe === b.dataset.t) return; awRead(); Aw.tipe = b.dataset.t; Aw.pilih = {}; Aw.kand = null; Aw.bobot = {}; if (Aw.f.judul === 'Mahasiswa Berprestasi' && Aw.tipe === 'kelompok') Aw.f.judul = 'Kelompok Terbaik'; if (Aw.f.judul === 'Kelompok Terbaik' && Aw.tipe === 'mahasiswa') Aw.f.judul = 'Mahasiswa Berprestasi'; awDraw(); });
-  $('#awHitung').onclick = e => withBtn(e.currentTarget, async () => {
-    awRead();
+  $$('#awTipe button').forEach(b => b.onclick = () => { if (b.disabled || Aw.tipe === b.dataset.t) return; awSetTipe(b.dataset.t); });
+  if ($('#awHitung')) $('#awHitung').onclick = e => withBtn(e.currentTarget, async () => {
+    awRead(); Aw.manual = false;
     try { Aw.kand = await api('award.candidates', { class_id: Aw.classId, tipe: Aw.tipe, bobot: Aw.bobot, min_kehadiran: Aw.minH, top: Aw.top }); awDrawKand(); $('#awTop3').disabled = false; toast('Kandidat dihitung', Aw.kand.total + ' kandidat memenuhi syarat.', 'success'); }
+    catch (err) { toastErr(err); }
+  });
+  if ($('#awSemua')) $('#awSemua').onclick = e => withBtn(e.currentTarget, async () => {
+    awRead(); Aw.manual = true;
+    try { Aw.kand = await api('award.candidates', { class_id: Aw.classId, tipe: Aw.tipe, semua: true, bobot: Aw.bobot }); awDrawKand(); $('#awTop3').disabled = false; toast('Semua ' + (Aw.tipe === 'kelompok' ? 'kelompok' : 'mahasiswa') + ' ditampilkan', 'Centang penerima, lalu ubah peringkatnya sesuai penghargaan.', 'success'); }
     catch (err) { toastErr(err); }
   });
   $('#awTop3').onclick = () => { if (!Aw.kand) return; ['Juara I', 'Juara II', 'Juara III'].forEach((p, i) => { const k = Aw.kand.kandidat[i]; if (k) Aw.pilih[k.ref_id] = { nama: k.nama, peringkat: p, skor: k.skor }; }); awDrawKand(); awDrawSel(); };
@@ -5423,15 +5454,15 @@ function awBind() {
 function awDrawKand() {
   const k = Aw.kand; if (!k) return;
   const lbl = { akhir: 'Nilai akhir', kehadiran: 'Hadir', partisipasi: 'Partisipasi', tugas_kelompok: 'Tugas kelompok' };
-  $('#awKand').innerHTML = k.kandidat.length ? `<div class="table-wrap"><table class="table-ss"><thead><tr><th></th><th>#</th><th>${Aw.tipe === 'kelompok' ? 'Kelompok' : 'Mahasiswa'}</th><th>Skor</th><th>Rincian</th></tr></thead><tbody>
+  $('#awKand').innerHTML = k.kandidat.length ? `<div class="table-wrap"><table class="table-ss"><thead><tr><th></th><th>#</th><th>${Aw.tipe === 'kelompok' ? 'Kelompok' : 'Mahasiswa'}</th>${Aw.tipe === 'pj' ? '' : '<th>Skor</th><th>Rincian</th>'}</tr></thead><tbody>
     ${k.kandidat.map(x => `<tr><td><input class="form-check-input aw-pick" type="checkbox" data-ref="${esc(x.ref_id)}" ${Aw.pilih[x.ref_id] ? 'checked' : ''} aria-label="Pilih ${esc(x.nama)}"></td><td class="tabular">${x.rank}</td>
-      <td><div class="fw-600">${esc(x.nama)}</div><div class="small-ss text-secondary-ss">${x.anggota.length ? esc(x.anggota.map(a => a.nama).join(', ')) : esc(x.npm)}</div></td><td class="tabular fw-600">${fmtScore(x.skor)}</td>
-      <td class="small-ss">${Object.keys(lbl).filter(m => x.metrik[m] !== undefined && x.metrik[m] !== null).map(m => `${lbl[m]} ${fmtScore(x.metrik[m])}`).join(' · ')}</td></tr>`).join('')}</tbody></table></div>
-    <div class="form-text">${k.total} kandidat memenuhi syarat${k.total > k.kandidat.length ? ' (menampilkan ' + k.kandidat.length + ' teratas)' : ''}.</div>`
+      <td><div class="fw-600">${esc(x.nama)}</div><div class="small-ss text-secondary-ss">${x.anggota.length ? esc(x.anggota.map(a => a.nama).join(', ')) : esc(x.npm)}</div></td>${Aw.tipe === 'pj' ? '' : `<td class="tabular fw-600">${fmtScore(x.skor)}</td>
+      <td class="small-ss">${Object.keys(lbl).filter(m => x.metrik[m] !== undefined && x.metrik[m] !== null).map(m => `${lbl[m]} ${fmtScore(x.metrik[m])}`).join(' · ')}</td>`}</tr>`).join('')}</tbody></table></div>
+    <div class="form-text">${Aw.tipe === 'pj' ? k.total + ' PJ mata kuliah.' : Aw.manual ? 'Semua ' + k.total + ' ' + (Aw.tipe === 'kelompok' ? 'kelompok' : 'mahasiswa') + ' (urut skor). Centang yang menerima, lalu tulis peringkatnya, mis. "Studi Kasus Paling Mutakhir".' : k.total + ' kandidat memenuhi syarat' + (k.total > k.kandidat.length ? ' (menampilkan ' + k.kandidat.length + ' teratas)' : '') + '.'}</div>`
     : emptyState('Tidak ada kandidat', 'Tidak ada yang memenuhi syarat kehadiran minimal. Turunkan batasnya.');
   $$('.aw-pick').forEach(cb => cb.onchange = () => {
     const x = k.kandidat.find(y => String(y.ref_id) === cb.dataset.ref);
-    if (cb.checked) Aw.pilih[x.ref_id] = { nama: x.nama, peringkat: x.rank <= 3 ? ['Juara I', 'Juara II', 'Juara III'][x.rank - 1] : 'Berprestasi', skor: x.skor }; else delete Aw.pilih[x.ref_id];
+    if (cb.checked) Aw.pilih[x.ref_id] = { nama: x.nama, peringkat: Aw.tipe === 'pj' ? Aw.def.pj.peringkat : Aw.manual ? 'Terbaik' : x.rank <= 3 ? ['Juara I', 'Juara II', 'Juara III'][x.rank - 1] : 'Berprestasi', skor: Aw.tipe === 'pj' ? '' : x.skor }; else delete Aw.pilih[x.ref_id];
     awDrawSel();
   });
 }
@@ -5439,7 +5470,7 @@ function awDrawSel() {
   const ids = Object.keys(Aw.pilih); $('#awN').textContent = `(${ids.length})`;
   $('#awSel').innerHTML = ids.length ? ids.map(id => `<div class="d-flex align-items-center gap-2 mb-1"><div class="flex-grow-1 min-w-0 text-truncate fw-600">${esc(Aw.pilih[id].nama)}</div>
       <input class="form-control form-control-sm aw-per" data-ref="${esc(id)}" list="awPerList" maxlength="60" value="${esc(Aw.pilih[id].peringkat)}" style="max-width:200px" aria-label="Peringkat ${esc(Aw.pilih[id].nama)}">
-      <button class="icon-action" onclick="awRemove('${esc(id)}')" aria-label="Hapus penerima"><i class="bi bi-x-lg"></i></button></div>`).join('') + `<datalist id="awPerList"><option>Juara I</option><option>Juara II</option><option>Juara III</option><option>Berprestasi</option><option>Terbaik</option></datalist>`
+      <button class="icon-action" onclick="awRemove('${esc(id)}')" aria-label="Hapus penerima"><i class="bi bi-x-lg"></i></button></div>`).join('') + `<datalist id="awPerList"><option>Juara I</option><option>Juara II</option><option>Juara III</option><option>Berprestasi</option><option>Terbaik</option><option>Studi Kasus Terbaik</option><option>Paling Inovatif</option><option>PJ Mata Kuliah</option></datalist>`
     : '<span class="small-ss text-muted-ss">Belum ada penerima dipilih.</span>';
   $$('.aw-per').forEach(i => i.oninput = () => { Aw.pilih[i.dataset.ref].peringkat = i.value; });
 }
