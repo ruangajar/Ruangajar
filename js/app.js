@@ -1366,11 +1366,11 @@ function drawTimeline(body, d, meetings) {
   body.innerHTML = `
     <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
       <p class="text-secondary-ss mb-0 small-ss">${meetings.length} pertemuan${canEdit && meetings.length > 1 ? ' — seret ikon titik untuk mengubah urutan' : ''}</p>
-      ${canEdit ? `<button class="btn btn-ink btn-sm" onclick="openMeetingForm()"><i class="bi bi-plus-lg"></i> Pertemuan</button>` : ''}
+      ${canEdit ? `<div class="d-flex gap-2"><button class="btn btn-soft btn-sm" onclick="openCopyDialog('meeting')"><i class="bi bi-copy"></i> Salin dari kelas lain</button><button class="btn btn-ink btn-sm" onclick="openMeetingForm()"><i class="bi bi-plus-lg"></i> Pertemuan</button></div>` : ''}
     </div>
     <div id="meetingList">${meetings.length ? meetings.map(m => meetingCardHtml(m, { canEdit, canMat, canTask, isStudent: acc.isStudent, linkMeet: d.cls.link_meet || '' })).join('')
       : emptyState('Timeline masih kosong', canEdit ? 'Tambahkan pertemuan pertama: Pertemuan 1, UTS, UAS, atau judul bebas.' : 'Dosen belum menyusun timeline.',
-        canEdit ? '<button class="btn btn-ink" onclick="openMeetingForm()"><i class="bi bi-plus-lg"></i> Tambah pertemuan</button>' : '')}</div>`;
+        canEdit ? '<button class="btn btn-ink" onclick="openMeetingForm()"><i class="bi bi-plus-lg"></i> Tambah pertemuan</button> <button class="btn btn-soft" onclick="openCopyDialog(\'meeting\')"><i class="bi bi-copy"></i> Salin dari kelas lain</button>' : '')}</div>`;
   if (canEdit && meetings.length > 1) {
     loadLib('sortable').then(() => {
       const list = $('#meetingList'); if (!list) return;
@@ -1421,6 +1421,7 @@ function meetingCardHtml(m, o) {
         ${o.canMat ? `<button class="btn btn-soft btn-sm" onclick="openMaterialForm('${m.meeting_id}')"><i class="bi bi-paperclip"></i> Materi</button>` : ''}
         ${o.canTask ? `<button class="btn btn-soft btn-sm" onclick="openAssignmentForm({meeting_id:'${m.meeting_id}'})"><i class="bi bi-clipboard-plus"></i> Tugas</button>` : ''}
         ${o.canMat ? `<button class="btn btn-soft btn-sm" onclick="openActivityForm({meeting_id:'${m.meeting_id}'})"><i class="bi bi-play-circle"></i> Aktivitas</button>` : ''}
+        ${o.canEdit ? `<button class="btn btn-soft btn-sm" onclick="openCopyDialog('items','${m.meeting_id}')"><i class="bi bi-box-arrow-in-down"></i> Ambil dari kelas lain</button>` : ''}
       </div>` : ''}
     </div></section>`;
 }
@@ -1536,8 +1537,71 @@ function openMaterialForm(meetingId, materialId) {
   });
 }
 
+// ── Salin / ambil isi dari kelas lain (file dipakai bersama, tanpa unggah ulang) ──
+async function openCopyDialog(mode, meetingId) {
+  const classId = AppState.params.class_id;
+  const asMeeting = mode === 'meeting';
+  openModal({
+    title: asMeeting ? 'Salin pertemuan dari kelas lain' : 'Ambil dari kelas lain',
+    body: '<div id="cpBody"><p class="text-secondary-ss">Memuat…</p></div>',
+    footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Batal</button><button class="btn btn-ink" id="cpGo" data-loading="Menyalin…" disabled>' + (asMeeting ? 'Salin pertemuan' : 'Ambil terpilih') + '</button>'
+  });
+  let src;
+  try { src = await api('copy.sources', { class_id: classId }); } catch (e) { closeModal(); return toastErr(e); }
+  if (!src.length) { $('#cpBody').innerHTML = emptyState('Belum ada isi untuk diambil', 'Kelas lain milik Anda belum punya materi, tugas, atau modul.'); return; }
+  const lbl = c => `${esc(c.nama_kelas)} — ${esc(c.mata_kuliah || '')} · ${esc(c.semester || '')} ${esc(c.tahun_ajaran || '')}${c.status !== 'aktif' ? ' (arsip)' : ''}`;
+  $('#cpBody').innerHTML = `
+    <p class="small-ss text-secondary-ss">File materi dipakai bersama sehingga <b>tidak memakan penyimpanan baru</b>. Tugas dan modul masuk sebagai <b>draft</b>: atur tenggat lalu terbitkan.</p>
+    <div class="mb-3"><label class="form-label" for="cpClass">Dari kelas</label>
+      <select class="form-select" id="cpClass">${src.map((c, i) => `<option value="${i}">${lbl(c)}</option>`).join('')}</select></div>
+    <div id="cpList"></div>`;
+  const cnt = (m, k) => (m[k] || []).length;
+  const draw = () => {
+    const c = src[+$('#cpClass').value];
+    if (asMeeting) {
+      $('#cpList').innerHTML = `
+        <div class="mb-3"><label class="form-label" for="cpMeet">Pertemuan</label>
+          <select class="form-select" id="cpMeet">${c.meetings.map((m, i) => `<option value="${i}">${esc(m.judul)} (${cnt(m, 'materi')} materi, ${cnt(m, 'tugas')} tugas, ${cnt(m, 'modul')} modul)</option>`).join('')}</select></div>
+        <div class="form-text mb-2">Isi yang ikut disalin:</div>
+        <div class="form-check"><input class="form-check-input cp-inc" type="checkbox" id="cpIncMat" checked><label class="form-check-label" for="cpIncMat">Materi</label></div>
+        <div class="form-check"><input class="form-check-input cp-inc" type="checkbox" id="cpIncTask" checked><label class="form-check-label" for="cpIncTask">Tugas (soal ikut, tenggat dikosongkan)</label></div>
+        <div class="form-check"><input class="form-check-input cp-inc" type="checkbox" id="cpIncMod" checked><label class="form-check-label" for="cpIncMod">Modul belajar mandiri</label></div>`;
+      $('#cpGo').disabled = false;
+    } else {
+      $('#cpList').innerHTML = c.meetings.map((m, mi) => `
+        <div class="mb-3"><label class="fw-600 small-ss d-flex gap-2 align-items-center"><input type="checkbox" class="form-check-input mt-0 cp-all" data-m="${mi}"> ${esc(m.judul)}</label>
+          ${m.materi.map(x => `<div class="form-check ms-3"><input class="form-check-input cp-it" type="checkbox" data-k="materi" data-m="${mi}" value="${x.material_id}" id="cp_${x.material_id}"><label class="form-check-label small-ss" for="cp_${x.material_id}"><i class="bi bi-paperclip"></i> ${esc(x.judul)}</label></div>`).join('')}
+          ${m.tugas.map(x => `<div class="form-check ms-3"><input class="form-check-input cp-it" type="checkbox" data-k="tugas" data-m="${mi}" value="${x.assignment_id}" id="cp_${x.assignment_id}"><label class="form-check-label small-ss" for="cp_${x.assignment_id}"><i class="bi bi-clipboard-check"></i> ${esc(x.judul)}</label></div>`).join('')}
+          ${m.modul.map(x => `<div class="form-check ms-3"><input class="form-check-input cp-it" type="checkbox" data-k="modul" data-m="${mi}" value="${x.activity_id}" id="cp_${x.activity_id}"><label class="form-check-label small-ss" for="cp_${x.activity_id}"><i class="bi bi-play-circle"></i> ${esc(x.judul)}</label></div>`).join('')}
+        </div>`).join('');
+      const upd = () => { $('#cpGo').disabled = !$$('#cpList .cp-it:checked').length; };
+      $$('#cpList .cp-all').forEach(b => b.onchange = () => { $$(`#cpList .cp-it[data-m="${b.dataset.m}"]`).forEach(x => { x.checked = b.checked; }); upd(); });
+      $$('#cpList .cp-it').forEach(b => b.onchange = upd);
+      upd();
+    }
+  };
+  $('#cpClass').onchange = draw; draw();
+  $('#cpGo').onclick = e => withBtn(e.currentTarget, async () => {
+    try {
+      let r, mid = meetingId;
+      if (asMeeting) {
+        const c = src[+$('#cpClass').value], m = c.meetings[+$('#cpMeet').value];
+        r = await api('copy.meeting', { class_id: classId, source_meeting_id: m.meeting_id, include: { materi: $('#cpIncMat').checked, tugas: $('#cpIncTask').checked, modul: $('#cpIncMod').checked } });
+        mid = r.meeting_id;
+      } else {
+        const pick = k => $$(`#cpList .cp-it[data-k="${k}"]:checked`).map(x => x.value);
+        r = await api('copy.items', { meeting_id: meetingId, material_ids: pick('materi'), assignment_ids: pick('tugas'), activity_ids: pick('modul') });
+      }
+      closeModal();
+      const parts = [r.materi ? r.materi + ' materi' : '', r.tugas ? r.tugas + ' tugas (draft)' : '', r.modul ? r.modul + ' modul (draft)' : ''].filter(Boolean).join(', ');
+      toast('Berhasil disalin', parts || 'Pertemuan dibuat.', 'success');
+      AppState.openMeetings.add(mid); loadClassTab('timeline');
+    } catch (err) { toastErr(err); }
+  });
+}
+
 async function deleteMaterial(id) {
-  if (!await confirmDialog('Hapus materi ini? File di Drive ikut dipindahkan ke sampah.', { okText: 'Hapus', danger: true })) return;
+  if (!await confirmDialog('Hapus materi ini? File di Drive ikut dipindahkan ke sampah, kecuali masih dipakai kelas lain.', { okText: 'Hapus', danger: true })) return;
   try { await api('material.delete', { material_id: id }); toast('Materi dihapus', '', 'success'); loadClassTab('timeline'); } catch (e) { toastErr(e); }
 }
 
