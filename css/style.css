@@ -658,3 +658,11 @@ hr { border-color: var(--border); opacity: 1; }
 .rin-final { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 .name-link { background: none; border: 0; padding: 0; font-weight: 600; text-align: left; color: inherit; cursor: pointer; text-decoration: underline dotted var(--text-3); text-underline-offset: 3px; }
 .name-link:hover { color: var(--accent-strong); text-decoration: underline; }
+
+/* Tombol bahasa */
+.rail-btn .lang-code, .lang-btn .lang-code { font-size: 10px; font-weight: 700; letter-spacing: .3px; margin-left: 2px; }
+.rail-btn:has(.lang-code) { flex-direction: column; gap: 0; line-height: 1; }
+.rail-btn .lang-code { margin: 1px 0 0; }
+.lang-float { display: none; position: fixed; top: 12px; right: 12px; z-index: 1040; border: 1px solid var(--border, #dde1e7); background: var(--surface, #fff); color: inherit; border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+.lang-float .lang-code { font-weight: 700; }
+body.logged-out .lang-float { display: inline-flex; align-items: center; gap: 4px; }

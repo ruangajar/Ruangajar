@@ -27,7 +27,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
   <!-- Gaya aplikasi -->
-  <link href="css/style.css?v=2.1.5" rel="stylesheet">
+  <link href="css/style.css?v=2.1.6" rel="stylesheet">
 </head>
 <body class="logged-out">
 
@@ -73,6 +73,7 @@
     </button>
     <ul id="sidebar-nav" class="rail-nav"></ul>
     <div class="rail-bottom">
+      <button class="rail-btn" onclick="toggleLang()" data-label="Bahasa / Language" aria-label="Bahasa / Language" data-no-i18n><i class="bi bi-translate"></i><span class="lang-code">ID</span></button>
       <button class="rail-btn" onclick="toggleDarkMode()" data-label="Mode gelap" aria-label="Ganti mode terang/gelap">
         <i class="bi bi-moon-stars theme-icon"></i>
       </button>
@@ -106,6 +107,7 @@
           <div id="userAvatar" class="avatar">S</div>
         </div>
         <button id="refreshBtn" class="icon-btn" onclick="forceRefresh()" aria-label="Muat data terbaru" title="Muat data terbaru"><i class="bi bi-arrow-clockwise"></i></button>
+        <button class="icon-btn d-md-none lang-btn" onclick="toggleLang()" aria-label="Bahasa / Language" data-no-i18n><i class="bi bi-translate"></i><span class="lang-code">ID</span></button>
         <button class="icon-btn d-md-none" onclick="toggleDarkMode()" aria-label="Ganti mode terang/gelap"><i class="bi bi-moon-stars theme-icon"></i></button>
         <div class="position-relative">
           <button id="notifBtn" class="icon-btn" onclick="toggleNotif()" aria-label="Notifikasi" aria-expanded="false">
@@ -117,7 +119,8 @@
     </header>
 
     <!-- KONTAINER UTAMA SPA: semua halaman disuntikkan di sini -->
-    <div id="app-container" class="app-container" tabindex="-1"></div>
+    <button type="button" class="lang-float" onclick="toggleLang()" aria-label="Bahasa / Language" data-no-i18n><i class="bi bi-translate"></i> <span class="lang-code">ID</span></button>
+  <div id="app-container" class="app-container" tabindex="-1"></div>
 
     <footer class="app-footer">Made with care to support a better learning experience. — Siska, Fasilkom<span class="copy">© 2026 Siska, Fasilkom. Seluruh hak dilindungi.</span></footer>
   </main>
@@ -169,9 +172,10 @@
   <script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 
   <!-- Kode aplikasi: urutan penting (config → api → app). defer = tidak menghalangi tampilan awal. Versi ?v= harus sama dengan VERSION di sw.js -->
-  <script defer src="js/config.js?v=2.1.5"></script>
-  <script defer src="js/api.js?v=2.1.5"></script>
-  <script defer src="js/app.js?v=2.1.5"></script>
+  <script defer src="js/i18n.js?v=2.1.6"></script>
+  <script defer src="js/config.js?v=2.1.6"></script>
+  <script defer src="js/api.js?v=2.1.6"></script>
+  <script defer src="js/app.js?v=2.1.6"></script>
   <noscript><p style="padding:24px;font-family:sans-serif">Ruang Ajar memerlukan JavaScript. Aktifkan JavaScript di peramban Anda.</p></noscript>
 </body>
 </html>

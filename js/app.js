@@ -64,8 +64,8 @@ function parseDate(v) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { const [y, m, d] = v.split('-').map(Number); return new Date(y, m - 1, d); }
   const d = new Date(v); return isNaN(d) ? null : d;
 }
-function fmtDate(v) { const d = parseDate(v); return d ? `${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()}` : '-'; }
-function fmtTime(v) { const d = parseDate(v); return d ? d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : ''; }
+function fmtDate(v) { const d = parseDate(v); return d ? `${d.getDate()} ${(window.I18N ? I18N.months() : BULAN)[d.getMonth()]} ${d.getFullYear()}` : '-'; }
+function fmtTime(v) { const d = parseDate(v); return d ? d.toLocaleTimeString(window.I18N ? I18N.locale() : 'id-ID', { hour: '2-digit', minute: '2-digit' }) : ''; }
 function fmtDateTime(v) { const d = parseDate(v); return d ? `${fmtDate(v)}, ${fmtTime(v)}` : '-'; }
 function isToday(v) { const d = parseDate(v); const n = new Date(); return d && d.toDateString() === n.toDateString(); }
 function relDeadline(v) {
@@ -471,6 +471,29 @@ function applyTheme(theme) {
   document.documentElement.setAttribute('data-bs-theme', theme);
   $$('.theme-icon').forEach(i => { i.className = `bi ${theme === 'dark' ? 'bi-sun' : 'bi-moon-stars'} theme-icon`; });
 }
+// ── Bahasa (Indonesia ⇄ English) ─────────────────────────
+/** Tombol bahasa: ganti seketika, simpan ke akun (bila sudah login), lalu gambar ulang halaman bila aman. */
+function toggleLang() { if (window.I18N) I18N.toggle(); }
+function setLang(l) { if (window.I18N && I18N.lang !== l) I18N.set(l, { user: true }); }
+/** Samakan bahasa dengan pilihan di akun (akun menang; bila kosong, kirim pilihan perangkat ini ke akun). */
+function syncLang(u) {
+  if (!window.I18N || !u) return;
+  if (u.bahasa && u.bahasa !== I18N.lang) I18N.set(u.bahasa, { fromServer: true });
+  else if (!u.bahasa && I18N.lang === 'en') saveLang('en');
+}
+function saveLang(l) {
+  if (!AppState.token) return;
+  api('profile.language', { bahasa: l }).then(u => { if (AppState.user) { AppState.user.bahasa = (u && u.bahasa) || l; LS.set('user', JSON.stringify(AppState.user)); } }).catch(() => { /* tidak kritis */ });
+}
+if (window.I18N) I18N.onChange((l, o) => {
+  if (!o.fromServer) saveLang(l);
+  const ae = document.activeElement;
+  const typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.closest('#app-container');
+  if (!document.querySelector('.modal.show, .offcanvas.show') && !typing && AppState.page && !document.body.classList.contains('logged-out')) { try { refreshPage(); } catch (e) { /* abaikan */ } }
+  if (document.body.classList.contains('logged-out') && AppState.page) { try { refreshPage(); } catch (e) { /* abaikan */ } }
+  const pf = $('#pfLang'); if (pf) pf.value = l;
+});
+
 function toggleDarkMode() {
   const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
   applyTheme(next); LS.set('theme', next);
@@ -896,7 +919,7 @@ function renderForceChange(params, c) {
 }
 
 function onLoggedIn(res) {
-  AppState.token = res.token; AppState.user = res.user;
+  AppState.token = res.token; AppState.user = res.user; syncLang(res.user);
   LS.set('token', res.token); LS.set('user', JSON.stringify(res.user));
   SWR.init(res.user.user_id);
   seedBoot(res.boot);                                   // beranda terisi dari paket data login: tanpa bolak-balik tambahan
@@ -3670,6 +3693,8 @@ function renderProfil(params, c) {
             <div class="mb-3"><label class="form-label" for="pwNew">Kata sandi baru</label><input class="form-control" id="pwNew" type="password" minlength="8" required autocomplete="new-password"></div>
             <button class="btn btn-soft" type="submit">Ganti kata sandi</button></form></div>
         <div class="ss-card"><div class="card-head"><h2>Tampilan</h2></div>
+          <div class="d-flex justify-content-between align-items-center mb-3"><span>Bahasa / Language</span>
+            <select class="form-select form-select-sm w-auto" id="pfLang" onchange="setLang(this.value)" aria-label="Bahasa / Language" data-no-i18n><option value="id" ${(window.I18N ? I18N.lang : 'id') === 'id' ? 'selected' : ''}>Bahasa Indonesia</option><option value="en" ${(window.I18N ? I18N.lang : 'id') === 'en' ? 'selected' : ''}>English</option></select></div>
           <div class="d-flex justify-content-between align-items-center"><span>Mode gelap</span>
             <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="pfDark" ${document.documentElement.getAttribute('data-theme') === 'dark' ? 'checked' : ''} onchange="toggleDarkMode()" aria-label="Mode gelap"></div></div>
           ${mhs ? `<hr><button class="btn btn-soft w-100" onclick="navigateTo('sertifikat-saya')"><i class="bi bi-award"></i> Sertifikat saya</button>` : ''}
@@ -5322,7 +5347,7 @@ async function initApp() {
     hideLoadingOverlay();
     api('auth.me').then(me => {
       const changed = JSON.stringify(me.user) !== JSON.stringify(AppState.user);
-      AppState.user = me.user; AppState.config = me.config;
+      AppState.user = me.user; AppState.config = me.config; syncLang(me.user);
       LS.set('user', JSON.stringify(me.user)); LS.set('config', JSON.stringify(me.config));
       if (changed) { renderNavigation(); updateActiveNav(AppState.page); }
       if (me.user.wajib_ganti_password) navigateTo('ganti-sandi', {}, { reset: true });
@@ -5336,7 +5361,7 @@ async function initApp() {
       if (window.__boot) window.__boot.step = 'memeriksa sesi login ke server (auth.me)';
       AppState.token = token;
       const me = await api('auth.me');
-      AppState.user = me.user; AppState.config = me.config;
+      AppState.user = me.user; AppState.config = me.config; syncLang(me.user);
       LS.set('user', JSON.stringify(me.user)); LS.set('config', JSON.stringify(me.config));
       SWR.init(me.user.user_id);
       document.body.classList.remove('logged-out');
