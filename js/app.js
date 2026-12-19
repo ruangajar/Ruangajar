@@ -1233,7 +1233,7 @@ function classTabs(acc) {
   const p = acc.perms || [];
   const staffTask = p.includes('tugas') || p.includes('nilai');
   const tabs = [{ id: 'timeline', label: 'Timeline' }, { id: 'pengumuman', label: 'Pengumuman' }, { id: 'tugas', label: 'Tugas' }];
-  if (p.includes('absensi')) tabs.push({ id: 'absensi', label: 'Absensi' });
+  if (p.includes('absensi') || acc.isPj) tabs.push({ id: 'absensi', label: 'Absensi' });
   if (p.includes('absensi') || acc.isStudent) tabs.push({ id: 'sesi', label: 'Sesi kelas' });
   if (p.includes('nilai')) tabs.push({ id: 'nilai', label: 'Nilai' });
   if (acc.isStudent && acc.kesan && acc.kesan.dibuka) tabs.push({ id: 'kesan', label: 'Kesan & pesan', alert: !acc.kesan.sudah });
@@ -1357,6 +1357,7 @@ function drawTimeline(body, d, meetings) {
   const acc = d.access, canEdit = acc.isOwner && !acc.archived;
   const canMat = acc.perms.includes('materi') && !acc.archived;
   const canTask = acc.perms.includes('tugas') && !acc.archived;
+  const canLink = acc.isPj && !acc.isOwner && !acc.archived;
   AppState.meetings = meetings;
   if (!AppState.openMeetings.size && meetings.length) {
     const today = new Date().toISOString().slice(0, 10);
@@ -1366,9 +1367,10 @@ function drawTimeline(body, d, meetings) {
   body.innerHTML = `
     <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
       <p class="text-secondary-ss mb-0 small-ss">${meetings.length} pertemuan${canEdit && meetings.length > 1 ? ' — seret ikon titik untuk mengubah urutan' : ''}</p>
+      ${canLink ? `<button class="btn btn-soft btn-sm" onclick="openMeetLink()"><i class="bi bi-camera-video"></i> Link Meet kelas${d.cls.link_meet ? '' : ' (belum diatur)'}</button>` : ''}
       ${canEdit ? `<div class="d-flex gap-2"><button class="btn btn-soft btn-sm" onclick="openCopyDialog('meeting')"><i class="bi bi-copy"></i> Salin dari kelas lain</button><button class="btn btn-ink btn-sm" onclick="openMeetingForm()"><i class="bi bi-plus-lg"></i> Pertemuan</button></div>` : ''}
     </div>
-    <div id="meetingList">${meetings.length ? meetings.map(m => meetingCardHtml(m, { canEdit, canMat, canTask, isStudent: acc.isStudent, linkMeet: d.cls.link_meet || '' })).join('')
+    <div id="meetingList">${meetings.length ? meetings.map(m => meetingCardHtml(m, { canEdit, canMat, canTask, canLink, isStudent: acc.isStudent, linkMeet: d.cls.link_meet || '' })).join('')
       : emptyState('Timeline masih kosong', canEdit ? 'Tambahkan pertemuan pertama: Pertemuan 1, UTS, UAS, atau judul bebas.' : 'Dosen belum menyusun timeline.',
         canEdit ? '<button class="btn btn-ink" onclick="openMeetingForm()"><i class="bi bi-plus-lg"></i> Tambah pertemuan</button> <button class="btn btn-soft" onclick="openCopyDialog(\'meeting\')"><i class="bi bi-copy"></i> Salin dari kelas lain</button>' : '')}</div>`;
   if (canEdit && meetings.length > 1) {
@@ -1387,6 +1389,30 @@ function drawTimeline(body, d, meetings) {
   }
 }
 
+/** PJ/dosen mengatur link Meet. Tanpa meetingId = link bawaan seluruh kelas; dengan meetingId = khusus satu pertemuan. */
+function openMeetLink(meetingId) {
+  const d = AppState.classCache[AppState.params.class_id] || {};
+  const m = meetingId ? (AppState.meetings || []).find(x => x.meeting_id === meetingId) : null;
+  const cur = m ? (m.link_meet || '') : ((d.cls || {}).link_meet || '');
+  openModal({
+    title: m ? 'Link Meet — ' + m.judul : 'Link Meet kelas',
+    body: `<p class="small-ss text-secondary-ss">${m ? 'Isi bila pertemuan ini memakai link yang berbeda dari link kelas. Kosongkan untuk kembali memakai link kelas.'
+      : 'Satu link untuk semua pertemuan daring (cocok bila dosen memakai satu ruang Meet berulang). Tombol Gabung muncul di setiap pertemuan.'}</p>
+      <label class="form-label" for="mlLink">Link Google Meet</label>
+      <input class="form-control" id="mlLink" type="url" inputmode="url" maxlength="300" placeholder="https://meet.google.com/abc-defg-hij" value="${esc(cur)}">
+      <div class="form-text">Di Google Meet: Pertemuan baru → Buat pertemuan untuk nanti, lalu salin tautannya. Link ini tidak berubah, jadi bisa dipakai sepanjang semester.</div>`,
+    footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Batal</button><button class="btn btn-ink" id="mlSave" data-loading="Menyimpan…">Simpan</button>`
+  });
+  $('#mlSave').onclick = e => withBtn(e.currentTarget, async () => {
+    try {
+      const link = $('#mlLink').value.trim();
+      await api('meeting.link', m ? { meeting_id: meetingId, link_meet: link } : { class_id: AppState.params.class_id, link_meet: link });
+      if (m) m.link_meet = link; else if (d.cls) d.cls.link_meet = link;
+      closeModal(); toast('Link Meet disimpan', '', 'success'); loadClassTab('timeline');
+    } catch (err) { toastErr(err); }
+  });
+}
+
 function meetingCardHtml(m, o) {
   const open = AppState.openMeetings.has(m.meeting_id);
   const num = m.tipe === 'uts' ? 'UTS' : m.tipe === 'uas' ? 'UAS' : m.urutan;
@@ -1403,6 +1429,9 @@ function meetingCardHtml(m, o) {
       </div>
       ${(m.link_meet || o.linkMeet) ? `<a class="btn btn-soft btn-sm flex-shrink-0" href="${esc(m.link_meet || o.linkMeet)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" aria-label="Gabung pertemuan daring ${esc(m.judul)}"><i class="bi bi-camera-video"></i> <span class="d-none d-sm-inline">Gabung </span>Meet</a>` : ''}
       ${m.absensi.terbuka ? badge('Absensi dibuka', 'b-ok', 'bi-broadcast') : ''}
+      ${o.canLink && !o.canEdit ? `<div class="dropdown" onclick="event.stopPropagation()">
+        <button class="icon-action" data-bs-toggle="dropdown" aria-label="Menu pertemuan"><i class="bi bi-three-dots-vertical"></i></button>
+        <ul class="dropdown-menu dropdown-menu-end"><li><a class="dropdown-item" href="javascript:void(0)" onclick="openMeetLink('${m.meeting_id}')"><i class="bi bi-camera-video me-2"></i>Atur link Meet pertemuan ini</a></li></ul></div>` : ''}
       ${o.canEdit ? `<div class="dropdown" onclick="event.stopPropagation()">
         <button class="icon-action" data-bs-toggle="dropdown" aria-label="Menu pertemuan"><i class="bi bi-three-dots-vertical"></i></button>
         <ul class="dropdown-menu dropdown-menu-end">
@@ -2829,7 +2858,8 @@ async function renderAbsensiTab(body, d) {
 }
 
 function drawAbsensiTab(body, d, ov) {
-  const ro = d.access.archived;
+  const ro = d.access.archived, pjOnly = !!ov.pj_only;
+  AppState.attPjOnly = pjOnly;
   const today = new Date().toISOString().slice(0, 10);
   const defMeeting = (ov.meetings.find(m => m.tanggal === today) || ov.meetings.find(m => !m.jumlah_sesi) || ov.meetings[ov.meetings.length - 1] || {}).meeting_id;
   const open = ov.sesi_terbuka;
@@ -2858,22 +2888,25 @@ function drawAbsensiTab(body, d, ov) {
           : `<p class="small-ss text-secondary-ss mb-0">${ro ? 'Kelas diarsipkan.' : 'Tambahkan pertemuan di Timeline terlebih dahulu.'}</p>`}</div>`}
     </div>
     <div class="col-lg-6"><div class="ss-card h-100"><div class="card-head"><h2>Ringkasan</h2>
-        <button class="btn btn-soft btn-sm" onclick="printAttendancePdf(this)" data-loading="Membuat PDF…"><i class="bi bi-file-earmark-pdf"></i> Daftar hadir (PDF)</button></div>
+        ${pjOnly ? '' : `<button class="btn btn-soft btn-sm" onclick="printAttendancePdf(this)" data-loading="Membuat PDF…"><i class="bi bi-file-earmark-pdf"></i> Daftar hadir (PDF)</button>`}</div>
       <div class="row g-2 text-center">${['hadir', 'terlambat', 'izin', 'sakit', 'alpa'].map(k => `<div class="col"><div class="kpi-value" style="font-size:1.6rem">${ov.meetings.reduce((s, m) => s + m.rekap[k], 0)}</div><div class="small-ss text-secondary-ss">${ATT_LABEL[k]}</div></div>`).join('')}</div>
       <p class="small-ss text-secondary-ss mt-3 mb-0">${ov.total_mhs} mahasiswa — QR luring berganti tiap ${ov.kelas.qr_interval_detik} detik, kode daring tiap 60 detik — terlambat setelah ${ov.kelas.batas_terlambat_menit} menit.</p></div></div></div>
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2"><div class="seg" id="attViewSeg" role="tablist" aria-label="Tampilan rekap"><button type="button" role="tab" data-v="pertemuan" class="active">Per pertemuan</button><button type="button" role="tab" data-v="mahasiswa">Rekap per mahasiswa</button></div>
-      <span class="small-ss text-secondary-ss" id="attViewHint">Klik Rekap untuk melihat dan mengoreksi status mahasiswa</span></div>
+      <span class="small-ss text-secondary-ss" id="attViewHint">${pjOnly ? 'Klik Rekap untuk memantau kehadiran. Bila ada yang keliru, ajukan koreksi ke dosen.' : 'Klik Rekap untuk melihat dan mengoreksi status mahasiswa'}</span></div>
     <div id="attByMeeting">${ov.meetings.length ? `<div class="table-wrap"><table class="table-ss"><thead><tr><th>Pertemuan</th><th>Hadir</th><th>Terlambat</th><th>Izin/Sakit</th><th>Alpa</th><th>Dosen</th><th></th></tr></thead><tbody>
       ${ov.meetings.map(m => `<tr><td><div class="fw-600">${esc(m.judul)}</div><div class="small-ss text-secondary-ss">${m.tanggal ? esc(fmtDate(m.tanggal)) : '-'} ${m.terbuka ? badge('Berlangsung', 'b-ok') : ''}</div></td>
         <td class="tabular">${m.rekap.hadir}</td><td class="tabular">${m.rekap.terlambat}</td><td class="tabular">${m.rekap.izin + m.rekap.sakit}</td><td class="tabular">${m.rekap.alpa}</td>
         <td>${lectBadge(m.dosen)}</td>
-        <td class="text-end"><button class="btn btn-soft btn-sm" onclick="openAttMeeting('${m.meeting_id}')">Rekap & koreksi</button></td></tr>`).join('')}</tbody></table></div>`
-      : emptyState('Belum ada pertemuan', 'Absensi dibuka per pertemuan di Timeline.')}</div><div id="attByStudent" class="d-none"></div>`;
+        <td class="text-end"><button class="btn btn-soft btn-sm" onclick="openAttMeeting('${m.meeting_id}')">${pjOnly ? 'Rekap' : 'Rekap & koreksi'}</button></td></tr>`).join('')}</tbody></table></div>`
+      : emptyState('Belum ada pertemuan', 'Absensi dibuka per pertemuan di Timeline.')}</div><div id="attByStudent" class="d-none"></div>
+    <div id="attClaims" class="mt-4"></div>`;
+  loadAttClaims(d);
   const setView = v => {
     AppState.attView = v;
     $$('#attViewSeg button').forEach(b => b.classList.toggle('active', b.dataset.v === v));
     $('#attByMeeting').classList.toggle('d-none', v !== 'pertemuan'); $('#attByStudent').classList.toggle('d-none', v !== 'mahasiswa');
-    $('#attViewHint').textContent = v === 'pertemuan' ? 'Klik Rekap untuk melihat dan mengoreksi status mahasiswa' : 'Seperti Daftar Hadir Mahasiswa kampus. Klik sel untuk mengoreksi pada pertemuan itu.';
+    $('#attViewHint').textContent = pjOnly ? (v === 'pertemuan' ? 'Klik Rekap untuk memantau kehadiran. Bila ada yang keliru, ajukan koreksi ke dosen.' : 'Seperti Daftar Hadir Mahasiswa kampus. Klik sel untuk melihat pertemuan itu.')
+      : v === 'pertemuan' ? 'Klik Rekap untuk melihat dan mengoreksi status mahasiswa' : 'Seperti Daftar Hadir Mahasiswa kampus. Klik sel untuk mengoreksi pada pertemuan itu.';
     if (v === 'mahasiswa') showAttMatrix();
   };
   $$('#attViewSeg button').forEach(b => b.onclick = () => setView(b.dataset.v));
@@ -2912,7 +2945,7 @@ async function showAttMatrix() {
   const rc = AppState.attRecap, cols = rc.cols.filter(c => c.meeting_id);
   if (!cols.length) { box.innerHTML = emptyState('Belum ada pertemuan', 'Rekap muncul setelah pertemuan dibuat di Timeline.'); return; }
   box.innerHTML = `<div class="d-flex flex-wrap align-items-center gap-2 mb-2"><span class="small-ss text-secondary-ss">${Object.entries(ATT_CHIP).map(([k, v]) => `<span class="badge-ss ${v[1]}">${v[0]}</span> ${v[2]}`).join(' · ')} · <b>–</b> belum tercatat</span>
-      <span class="ms-auto"></span><button class="btn btn-soft btn-sm" onclick="printAttendancePdf(this)" data-loading="Membuat PDF…"><i class="bi bi-file-earmark-pdf"></i> Daftar Hadir Mahasiswa (PDF)</button>
+      <span class="ms-auto"></span>${AppState.attPjOnly ? '' : `<button class="btn btn-soft btn-sm" onclick="printAttendancePdf(this)" data-loading="Membuat PDF…"><i class="bi bi-file-earmark-pdf"></i> Daftar Hadir Mahasiswa (PDF)</button>`}
       <button class="btn btn-soft btn-sm" onclick="exportAttMatrixExcel()"><i class="bi bi-file-earmark-excel"></i> Excel</button></div>
     ${rc.rows.length ? `<div class="table-wrap"><table class="table-ss att-matrix"><thead><tr><th>No</th><th class="l sticky-col">Nama / NPM</th><th>Jumlah<br>Kehadiran</th>
       ${cols.map(c => `<th title="${esc(c.judul)}"><button class="btn btn-link p-0 fw-600 small-ss" onclick="openAttMeeting('${c.meeting_id}')">${c.label}</button><br><span class="small-ss text-muted-ss">${c.tanggal ? esc(c.tanggal.slice(8, 10) + '/' + c.tanggal.slice(5, 7)) : '–'}</span></th>`).join('')}</tr></thead><tbody>
@@ -3047,11 +3080,13 @@ async function openAttMeeting(meetingId) {
     const sum = s => d.students.filter(x => x.status === s).length;
     body.innerHTML = `
       <div class="d-flex flex-wrap gap-2 mb-3">${['hadir', 'terlambat', 'izin', 'sakit', 'alpa'].map(k => badge(ATT_LABEL[k] + ' ' + sum(k), attBadgeCls(k))).join('')}${badge('Belum ' + d.students.filter(x => !x.status).length, 'b-muted')}</div>
-      <div class="answer-box small-ss mb-3" style="white-space:normal"><i class="bi bi-pencil-square"></i> <b>Koreksi kehadiran:</b> ubah status di kolom paling kanan (mis. tercatat Hadir padahal Alpa karena kendala koneksi). Perubahan langsung tersimpan dan tercatat di log audit.</div>
-      <div id="attBody"><div class="table-wrap"><table class="table-ss"><thead><tr><th>Mahasiswa</th><th>Waktu scan</th><th>Status (bisa diubah)</th></tr></thead><tbody>
+      <div class="answer-box small-ss mb-3" style="white-space:normal">${d.pj_only ? `<i class="bi bi-eye"></i> <b>Mode pantau (PJ):</b> Anda dapat melihat rekap kehadiran, tetapi tidak dapat mengubahnya. Bila ada yang keliru atau mahasiswa berhalangan dengan surat keterangan, tekan <b>Ajukan koreksi</b>; dosen yang memutuskan.`
+        : `<i class="bi bi-pencil-square"></i> <b>Koreksi kehadiran:</b> ubah status di kolom paling kanan (mis. tercatat Hadir padahal Alpa karena kendala koneksi). Perubahan langsung tersimpan dan tercatat di log audit.`}</div>
+      <div id="attBody"><div class="table-wrap"><table class="table-ss"><thead><tr><th>Mahasiswa</th><th>Waktu scan</th><th>${d.pj_only ? 'Status' : 'Status (bisa diubah)'}</th></tr></thead><tbody>
         ${d.students.map(s => `<tr><td><div class="fw-600">${esc(s.nama)}</div><div class="small-ss text-secondary-ss">${esc(s.npm)}</div></td>
           <td class="small-ss">${s.waktu_scan ? esc(fmtTime(s.waktu_scan)) : '-'}</td>
-          <td>${d.archived || (s.is_self && !d.is_owner) ? attBadge(s.status) + (s.is_self ? ' <span class="small-ss text-muted-ss">(milik Anda)</span>' : '')
+          <td>${d.pj_only ? attBadge(s.status) + (s.catatan ? ` <span class="small-ss text-muted-ss">${esc(s.catatan)}</span>` : '') + (!d.archived && !s.is_self ? ` <button class="btn btn-ghost btn-sm" onclick="openClaimForm('${meetingId}','${s.user_id}')"><i class="bi bi-flag"></i> Ajukan koreksi</button>` : s.is_self ? ' <span class="small-ss text-muted-ss">(milik Anda)</span>' : '')
+            : d.archived || (s.is_self && !d.is_owner) ? attBadge(s.status) + (s.is_self ? ' <span class="small-ss text-muted-ss">(milik Anda)</span>' : '')
             : `<select class="pill-select" onchange="setAttStatus('${meetingId}','${s.user_id}',this)" aria-label="Status ${esc(s.nama)}">
               ${!s.status ? '<option value="" selected>Belum</option>' : ''}${Object.entries(ATT_LABEL).map(([k, l]) => `<option value="${k}" ${s.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
               <input class="form-control form-control-sm mt-1" style="min-height:32px;min-width:150px" maxlength="120" placeholder="Keterangan (tampil di PDF)" value="${esc(s.catatan || '')}" ${!s.status ? 'disabled' : ''} onchange="setAttNote('${meetingId}','${s.user_id}',this)" aria-label="Keterangan ${esc(s.nama)}">
@@ -3081,6 +3116,85 @@ function setAttStatus(meetingId, userId, sel) {
       if (AppState.page === 'kelas-detail' && AppState.params.tab === 'absensi') { const b = $('#tabBody'); const d = AppState.classCache[AppState.params.class_id]; if (b && d) renderAbsensiTab(b, d); }
     })
     .catch(e => { sel.value = prev; sel.dataset.cur = prev; if (st) st.status = prev; toastErr(e); });
+}
+
+// ── Pengajuan koreksi absensi (PJ mengajukan, dosen memutuskan) ──
+const CLAIM_JENIS = { sakit: 'Sakit', izin: 'Izin', salah_rekap: 'Salah rekap', lainnya: 'Lainnya' };
+const CLAIM_JENIS_STATUS = { sakit: 'sakit', izin: 'izin', salah_rekap: 'hadir', lainnya: 'izin' };
+const CLAIM_BADGE = { menunggu: ['Menunggu keputusan', 'b-warn'], disetujui: ['Disetujui', 'b-ok'], ditolak: ['Ditolak', 'b-bad'] };
+
+async function loadAttClaims(d) {
+  const box = $('#attClaims'); if (!box) return;
+  try {
+    const r = await api('attclaim.list', { class_id: d.cls.class_id });
+    AppState.attClaims = r;
+    if (!$('#attClaims')) return;
+    const pj = !!AppState.attPjOnly;
+    if (!r.items.length && pj) { box.innerHTML = `<h2 class="section-title mb-2">Pengajuan koreksi</h2><p class="small-ss text-secondary-ss">Belum ada pengajuan. Buka Rekap sebuah pertemuan, lalu tekan <b>Ajukan koreksi</b> pada mahasiswa yang bersangkutan.</p>`; return; }
+    if (!r.items.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="card-head"><h2 class="section-title">Pengajuan koreksi absensi${r.menunggu ? ' ' + badge(r.menunggu + ' menunggu', 'b-warn') : ''}</h2></div>
+      <div class="d-flex flex-column gap-2">${r.items.map(x => {
+        const bd = CLAIM_BADGE[x.status] || [x.status, 'b-muted'];
+        return `<div class="ss-card ss-card-tight"><div class="d-flex flex-wrap align-items-start gap-2">
+          <div class="flex-grow-1"><div class="fw-600">${esc(x.nama)} <span class="small-ss text-muted-ss">${esc(x.npm)}</span></div>
+            <div class="small-ss text-secondary-ss">${esc(x.judul)} — saat ini: ${x.status_sekarang ? esc(ATT_LABEL[x.status_sekarang]) : 'belum tercatat'} → diminta: <b>${esc(ATT_LABEL[x.status_diminta] || x.status_diminta)}</b> — ${esc(CLAIM_JENIS[x.jenis] || x.jenis)} — diajukan ${esc(x.pj)}, ${esc(fmtDateTime(x.waktu))}</div>
+            <div class="small-ss mt-1">${esc(x.alasan)}</div>
+            ${x.catatan_dosen ? `<div class="small-ss mt-1"><i class="bi bi-chat-left-text"></i> Catatan dosen: ${esc(x.catatan_dosen)}</div>` : ''}</div>
+          ${badge(bd[0], bd[1])}</div>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+          ${x.ada_file ? `<button class="btn btn-soft btn-sm" onclick="previewFile('klaim','${x.claim_id}','${esc(x.file_nama)}')"><i class="bi bi-paperclip"></i> Lihat surat</button>` : '<span class="small-ss text-muted-ss">Tanpa lampiran</span>'}
+          ${x.status === 'menunggu' && r.can_decide ? `<button class="btn btn-ink btn-sm" onclick="decideClaim('${x.claim_id}', true)"><i class="bi bi-check2"></i> Setujui</button><button class="btn btn-danger-soft btn-sm" onclick="decideClaim('${x.claim_id}', false)"><i class="bi bi-x-lg"></i> Tolak</button>` : ''}
+          ${x.status === 'menunggu' && pj ? `<button class="btn btn-ghost btn-sm" onclick="cancelClaim('${x.claim_id}')">Batalkan pengajuan</button>` : ''}</div></div>`;
+      }).join('')}</div>`;
+  } catch (e) { if ($('#attClaims')) $('#attClaims').innerHTML = ''; }
+}
+
+function openClaimForm(meetingId, userId) {
+  const st = AppState.attMeeting && AppState.attMeeting.students.find(x => x.user_id === userId);
+  openModal({
+    title: 'Ajukan koreksi absensi — ' + (st ? st.nama : ''),
+    body: `<p class="small-ss text-secondary-ss">Pengajuan ini diteruskan ke dosen. Rekap tidak berubah sampai dosen menyetujui.${st ? ' Status saat ini: <b>' + esc(st.status ? ATT_LABEL[st.status] : 'belum tercatat') + '</b>.' : ''}</p>
+      <div class="row g-2">
+        <div class="col-sm-6"><label class="form-label" for="clJenis">Alasan</label><select class="form-select" id="clJenis">${Object.entries(CLAIM_JENIS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
+        <div class="col-sm-6"><label class="form-label" for="clStatus">Diubah menjadi</label><select class="form-select" id="clStatus">${Object.entries(ATT_LABEL).map(([k, l]) => `<option value="${k}" ${k === 'sakit' ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="col-12"><label class="form-label" for="clAlasan">Keterangan</label><textarea class="form-control" id="clAlasan" rows="3" maxlength="500" placeholder="mis. Sakit demam, surat dokter terlampir"></textarea></div>
+        <div class="col-12"><label class="form-label" for="clFile">Surat keterangan (opsional; PDF/JPG/PNG)</label><input class="form-control" type="file" id="clFile" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/*"></div></div>`,
+    footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Batal</button><button class="btn btn-ink" id="clSend" data-loading="Mengirim…"><i class="bi bi-send"></i> Kirim ke dosen</button>`
+  });
+  $('#clJenis').onchange = () => { $('#clStatus').value = CLAIM_JENIS_STATUS[$('#clJenis').value]; };
+  $('#clSend').onclick = e => withBtn(e.currentTarget, async () => {
+    try {
+      const alasan = $('#clAlasan').value.trim();
+      if (!alasan) throw new Error('Isi keterangan terlebih dahulu.');
+      const f = $('#clFile').files[0];
+      const file = f ? (/\.(jpe?g|png)$/i.test(f.name) ? await prepareImageForUpload(f) : await readFileBase64(f)) : null;
+      await api('attclaim.submit', { meeting_id: meetingId, user_id: userId, jenis: $('#clJenis').value, status_diminta: $('#clStatus').value, alasan, file });
+      closeModal(); toast('Pengajuan terkirim', 'Dosen mendapat notifikasi.', 'success');
+      const d = AppState.classCache[AppState.params.class_id]; if (d && $('#attClaims')) loadAttClaims(d);
+    } catch (err) { toastErr(err); }
+  });
+}
+
+function decideClaim(id, setuju) {
+  const x = ((AppState.attClaims || {}).items || []).find(c => c.claim_id === id); if (!x) return;
+  openModal({
+    title: (setuju ? 'Setujui' : 'Tolak') + ' pengajuan — ' + x.nama,
+    body: `<p class="small-ss text-secondary-ss">${esc(x.judul)}: ${x.status_sekarang ? esc(ATT_LABEL[x.status_sekarang]) : 'belum tercatat'} → <b>${esc(ATT_LABEL[x.status_diminta] || x.status_diminta)}</b>.${setuju ? ' Rekap absensi akan langsung diubah dan tercatat di log audit.' : ''}</p>
+      <label class="form-label" for="dcCat">${setuju ? 'Catatan untuk PJ (opsional)' : 'Alasan penolakan'}</label><textarea class="form-control" id="dcCat" rows="3" maxlength="300"></textarea>`,
+    footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Batal</button><button class="btn ${setuju ? 'btn-ink' : 'btn-danger-soft'}" id="dcGo" data-loading="Menyimpan…">${setuju ? 'Setujui' : 'Tolak'}</button>`
+  });
+  $('#dcGo').onclick = e => withBtn(e.currentTarget, async () => {
+    try {
+      await api('attclaim.decide', { claim_id: id, setuju, catatan: $('#dcCat').value.trim() });
+      closeModal(); toast(setuju ? 'Pengajuan disetujui' : 'Pengajuan ditolak', setuju ? 'Absensi sudah dikoreksi.' : '', 'success');
+      AppState.attRecap = null; loadClassTab('absensi');
+    } catch (err) { toastErr(err); }
+  });
+}
+
+async function cancelClaim(id) {
+  if (!await confirmDialog('Batalkan pengajuan ini? Surat yang diunggah ikut dihapus.', { okText: 'Batalkan', danger: true })) return;
+  try { await api('attclaim.cancel', { claim_id: id }); toast('Pengajuan dibatalkan', '', 'success'); const d = AppState.classCache[AppState.params.class_id]; if (d) loadAttClaims(d); } catch (e) { toastErr(e); }
 }
 
 // ════════════════════════════════════════════════════════
@@ -3713,34 +3827,36 @@ function drawPengumuman(body, d, r) {
   AppState.annList = r.items;
   body.innerHTML = `${r.can_edit ? `<div class="d-flex justify-content-end mb-3"><button class="btn btn-ink btn-sm" onclick="openAnnForm()"><i class="bi bi-megaphone"></i> Buat pengumuman</button></div>` : ''}
     ${r.items.length ? r.items.map(x => `<div class="ss-card ann-card mb-3 ${x.penting ? 'penting' : ''} ${x.aktif ? '' : 'opacity-75'}">
-      <div class="d-flex flex-wrap align-items-start gap-2 mb-1"><h3 class="h6 mb-0 flex-grow-1">${x.penting ? '<i class="bi bi-megaphone-fill" style="color:var(--warn)"></i> ' : ''}${esc(x.judul)}</h3>
+      <div class="d-flex flex-wrap align-items-start gap-2 mb-1"><h3 class="h6 mb-0 flex-grow-1" data-no-i18n>${x.penting ? '<i class="bi bi-megaphone-fill" style="color:var(--warn)"></i> ' : ''}${esc(x.judul)}</h3>
         ${x.penting ? badge('Penting', 'b-warn') : ''}${x.aktif ? '' : badge('Sudah tidak tampil', 'b-muted')}
-        ${r.can_edit ? `<button class="icon-action" onclick="openAnnForm('${x.ann_id}')" aria-label="Ubah pengumuman"><i class="bi bi-pencil"></i></button><button class="icon-action" onclick="deleteAnn('${x.ann_id}')" aria-label="Hapus pengumuman"><i class="bi bi-trash"></i></button>` : ''}</div>
-      <div class="ann-isi">${esc(x.isi)}</div>
-      <div class="small-ss text-muted-ss mt-2">${esc(x.oleh)} — ${esc(fmtDateTime(x.waktu))}${x.kelas.length > 1 ? ' — untuk: ' + esc(x.kelas.join(', ')) : ''}${x.berlaku_sampai ? ' — tampil sampai ' + esc(fmtDate(x.berlaku_sampai)) : ''}</div></div>`).join('')
+        ${x.dari_pj ? badge('Dari PJ', 'b-info', 'bi-flag') : ''}
+        ${r.can_edit && x.bisa_ubah ? `<button class="icon-action" onclick="openAnnForm('${x.ann_id}')" aria-label="Ubah pengumuman"><i class="bi bi-pencil"></i></button><button class="icon-action" onclick="deleteAnn('${x.ann_id}')" aria-label="Hapus pengumuman"><i class="bi bi-trash"></i></button>` : ''}</div>
+      <div class="ann-isi" data-no-i18n>${esc(x.isi)}</div>
+      <div class="small-ss text-muted-ss mt-2"><span data-no-i18n>${esc(x.oleh)}</span> — ${esc(fmtDateTime(x.waktu))}${x.kelas.length > 1 ? ' — untuk: ' + esc(x.kelas.join(', ')) : ''}${x.berlaku_sampai ? ' — tampil sampai ' + esc(fmtDate(x.berlaku_sampai)) : ''}</div></div>`).join('')
       : emptyState('Belum ada pengumuman', r.can_edit ? 'Umumkan perubahan jadwal, ketidakhadiran, info UTS/UAS, dan lainnya. Mahasiswa mendapat notifikasi.' : 'Pengumuman dari dosen akan muncul di sini.',
         r.can_edit ? '<button class="btn btn-ink" onclick="openAnnForm()"><i class="bi bi-megaphone"></i> Buat pengumuman</button>' : '')}`;
 }
 
 async function openAnnForm(id) {
   const x = id ? (AppState.annList || []).find(a => a.ann_id === id) : null;
-  const classes = await swr('class.list', {}, () => { }).catch(() => []);
-  const mine = (classes || []).filter(k => k.status === 'aktif' && !k.is_assistant);
   const cur = AppState.params.class_id;
+  const pjMode = !!(AppState.classCache[cur] && !AppState.classCache[cur].access.isOwner && AppState.classCache[cur].access.isPj);
+  const classes = pjMode ? [] : await swr('class.list', {}, () => { }).catch(() => []);
+  const mine = pjMode ? [] : (classes || []).filter(k => k.status === 'aktif' && !k.is_assistant);
   const sel = x ? x.class_ids : [cur];
   openModal({
     title: x ? 'Ubah pengumuman' : 'Pengumuman baru', size: 'modal-lg',
     body: `<form id="annForm" novalidate>
       <div class="mb-3"><label class="form-label" for="anJudul">Judul</label><input class="form-control" id="anJudul" maxlength="150" required value="${esc(x ? x.judul : '')}" placeholder="mis. Kuliah minggu depan daring"></div>
       <div class="mb-3"><label class="form-label" for="anIsi">Isi pengumuman</label><textarea class="form-control" id="anIsi" rows="5" maxlength="5000" required>${esc(x ? x.isi : '')}</textarea></div>
-      <div class="mb-3"><label class="form-label">Tampilkan di kelas</label>
-        ${mine.map(k => `<label class="option-tile py-2 mb-1"><input class="form-check-input mt-1 an-cls" type="checkbox" value="${k.class_id}" ${sel.includes(k.class_id) ? 'checked' : ''}><span class="small-ss">${esc(k.nama_kelas)} <span class="text-muted-ss">— ${esc(k.mata_kuliah)}</span></span></label>`).join('')}</div>
+      ${pjMode ? '<p class="small-ss text-secondary-ss">Pengumuman tampil di kelas ini dan dosen mendapat pemberitahuan. Dosen dapat mengubah atau menghapusnya.</p>' : `<div class="mb-3"><label class="form-label">Tampilkan di kelas</label>
+        ${mine.map(k => `<label class="option-tile py-2 mb-1"><input class="form-check-input mt-1 an-cls" type="checkbox" value="${k.class_id}" ${sel.includes(k.class_id) ? 'checked' : ''}><span class="small-ss">${esc(k.nama_kelas)} <span class="text-muted-ss">— ${esc(k.mata_kuliah)}</span></span></label>`).join('')}</div>`}
       <div class="row g-3"><div class="col-sm-6"><label class="form-label" for="anSampai">Tampil sampai (opsional)</label><input class="form-control" id="anSampai" type="date" value="${esc(x ? x.berlaku_sampai : '')}"></div>
         <div class="col-sm-6 d-flex align-items-end"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="anPenting" ${x && x.penting ? 'checked' : ''}><label class="form-check-label" for="anPenting">Tandai penting (disorot)</label></div></div></div></form>`,
     footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Batal</button><button class="btn btn-ink" id="anSave" data-loading="Menyimpan…"><i class="bi bi-send"></i> ${x ? 'Simpan' : 'Umumkan'}</button>`
   });
   $('#anSave').onclick = e => withBtn(e.currentTarget, async () => {
-    const class_ids = $$('.an-cls:checked').map(c => c.value);
+    const class_ids = pjMode ? [cur] : $$('.an-cls:checked').map(c => c.value);
     try {
       await api('ann.save', { ann_id: id || '', judul: $('#anJudul').value.trim(), isi: $('#anIsi').value.trim(), penting: $('#anPenting').checked, berlaku_sampai: $('#anSampai').value, class_ids });
       closeModal(); toast('Pengumuman disimpan', 'Mahasiswa mendapat notifikasi.', 'success'); refreshPage();
