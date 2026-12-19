@@ -2680,6 +2680,9 @@ async function renderPengaturanTab(body, d) {
           <p class="small-ss text-secondary-ss">${ro ? 'Kelas kembali aktif dan bisa diubah.' : 'Di akhir semester: kelas menjadi hanya-baca dan hilang dari daftar aktif. Foto selfie absensi lama (bila ada) ikut dihapus; data nilai, tugas, dan status hadir tetap tersimpan.'}</p>
           ${AppState.config.autoArsipAktif === false ? '' : `<p class="small-ss text-secondary-ss"><i class="bi bi-clock-history"></i> Kelas juga diarsipkan otomatis bila tidak ada aktivitas selama ${AppState.config.autoArsipHari || 100} hari. Anda diberi tahu 14 dan 3 hari sebelumnya; cukup buka kelas ini untuk membatalkan.</p>`}
           <button class="btn ${ro ? 'btn-ink' : 'btn-danger-soft'}" onclick="archiveClass(${!ro})"><i class="bi ${ro ? 'bi-arrow-counterclockwise' : 'bi-archive'}"></i> ${ro ? 'Pulihkan kelas' : 'Arsipkan kelas'}</button></div>
+        ${ro ? `<div class="ss-card mt-3 border-danger-subtle"><div class="card-head"><h2 class="text-danger">Hapus permanen</h2></div>
+          <p class="small-ss text-secondary-ss">Menghapus kelas arsip ini beserta seluruh datanya (anggota, absensi, tugas, jawaban, nilai) dan file di Google Drive untuk menghemat ruang. Tidak bisa dibatalkan. Unduh cadangan Excel dulu.</p>
+          <button class="btn btn-danger-soft" onclick="openPurgeDialog()"><i class="bi bi-trash3"></i> Hapus permanen kelas ini</button></div>` : ''}
       </div>
     </div>`;
   AppState.wDraft = d.weights.map(w => ({ komponen: w.komponen, nama: w.label, jenis: w.jenis, bobot_persen: w.bobot_persen, dipakai_tugas: w.dipakai_tugas || 0, nilai_manual: w.nilai_manual || 0 }));
@@ -2764,6 +2767,44 @@ async function resetJoinCode() {
   if (!await confirmDialog('Buat kode gabung baru? Kode lama langsung tidak berlaku.', { okText: 'Reset kode' })) return;
   try { const k = await api('class.resetCode', { class_id: AppState.params.class_id }); toast('Kode baru', k, 'success'); refreshPage(); } catch (e) { toastErr(e); }
 }
+/** Hapus permanen kelas arsip: cadangan Excel dulu, lalu ketik nama kelas untuk konfirmasi. */
+function openPurgeDialog() {
+  const c = AppState.classCache[AppState.params.class_id].cls;
+  openModal({
+    title: 'Hapus permanen kelas',
+    body: `<div class="alert alert-danger small-ss"><b>${esc(c.nama_kelas)}</b> beserta seluruh datanya akan dihapus dari Ruang Ajar dan Google Drive. Tindakan ini <b>tidak bisa dibatalkan</b>. File materi yang masih dipakai kelas lain tetap dipertahankan.</div>
+      <div class="mb-3"><button class="btn btn-soft" id="pgBackup" data-loading="Menyiapkan…"><i class="bi bi-download"></i> Unduh cadangan (Excel)</button>
+        <div class="form-text" id="pgBackupNote">Berisi rekap nilai, absensi per pertemuan, serta kesan & pesan.</div></div>
+      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="pgNoBackup"><label class="form-check-label small-ss" for="pgNoBackup">Saya tidak memerlukan cadangan</label></div>
+      <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="pgAkun"><label class="form-check-label small-ss" for="pgAkun">Hapus juga akun mahasiswa yang tidak terdaftar di kelas lain</label></div>
+      <label class="form-label" for="pgName">Ketik nama kelas untuk konfirmasi</label>
+      <input class="form-control" id="pgName" autocomplete="off" placeholder="${esc(c.nama_kelas)}">`,
+    footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Batal</button><button class="btn btn-danger" id="pgGo" data-loading="Menghapus…" disabled>Hapus permanen</button>'
+  });
+  let backedUp = false;
+  const sync = () => { $('#pgGo').disabled = !((backedUp || $('#pgNoBackup').checked) && $('#pgName').value.trim() === String(c.nama_kelas).trim()); };
+  $('#pgName').oninput = sync; $('#pgNoBackup').onchange = sync;
+  $('#pgBackup').onclick = e => withBtn(e.currentTarget, async () => {
+    try {
+      const b = await api('class.backup', { class_id: c.class_id });
+      await loadScript(XLSX_SRC);
+      const wb = XLSX.utils.book_new();
+      [['Rekap Nilai', b.nilai], ['Absensi', b.absensi], ['Kesan & Pesan', b.kesan]].forEach(([n, rows]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), n.slice(0, 31)));
+      XLSX.writeFile(wb, `Cadangan - ${b.nama_kelas} - ${b.semester} ${b.tahun_ajaran}.xlsx`);
+      backedUp = true; $('#pgBackupNote').textContent = 'Cadangan terunduh.'; sync();
+    } catch (err) { toastErr(err); }
+  });
+  $('#pgGo').onclick = e => withBtn(e.currentTarget, async () => {
+    try {
+      const r = await api('class.purge', { class_id: c.class_id, konfirmasi: $('#pgName').value.trim(), hapus_akun: $('#pgAkun').checked });
+      closeModal();
+      delete AppState.classCache[c.class_id];
+      toast('Kelas dihapus permanen', `${r.baris_dihapus} baris data dihapus${r.akun_dihapus ? ', ' + r.akun_dihapus + ' akun mahasiswa' : ''}${r.file_dipertahankan ? '; ' + r.file_dipertahankan + ' file dipertahankan (dipakai kelas lain)' : ''}.`, 'success');
+      navigateTo('kelas', { tab: 'arsip' }, { reset: true });
+    } catch (err) { toastErr(err); }
+  });
+}
+
 async function archiveClass(arsip) {
   if (arsip && !await confirmDialog('Arsipkan kelas ini? Semua data menjadi hanya-baca, dan foto selfie absensi LAMA (bila ada) kelas ini dihapus dari Google Drive untuk menghemat ruang (status hadir tetap tersimpan). Foto yang dihapus tidak bisa dikembalikan.', { okText: 'Arsipkan & hapus selfie', danger: true })) return;
   try {
