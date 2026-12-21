@@ -121,7 +121,7 @@ async function api(action, payload = {}, opts = {}) {
 // Halaman langsung tampil dari data terakhir; data terbaru diambil diam-diam.
 // ════════════════════════════════════════════════════════
 
-const READ_ONLY_ACTIONS = /^(app\.config|auth\.me|notif\.(list|read)|file\.get|att\.(qr|scan|recap)|report\.|dash\.|exam\.(state|answer|event|next)|live\.(state|active|list|report)|award\.(defaults|candidates|get|list|mine))|\.(list|listClass|detail|members|get|mine|overview|meeting|active|summary|rincian|codes|dosen|dosenKelas|storage|suggest|open|progress|ping)$/;
+const READ_ONLY_ACTIONS = /^(app\.config|auth\.me|notif\.(list|read)|file\.get|att\.(qr|scan|recap)|report\.|dash\.|exam\.(state|answer|event|next|beat)|live\.(state|active|list|report)|award\.(defaults|candidates|get|list|mine))|\.(list|listClass|detail|members|get|mine|overview|meeting|active|summary|rincian|codes|dosen|dosenKelas|storage|suggest|open|progress|ping)$/;
 
 const SWR = {
   mem: {}, owner: null,
@@ -1727,7 +1727,7 @@ async function openAssignmentForm(ctx) {
               <label class="form-check mb-0"><input class="form-check-input" type="checkbox" id="asAcakOpsi" ${a.waktu_mode ? (a.acak_opsi ? 'checked' : '') : 'checked'}> <span class="form-check-label">Acak urutan pilihan jawaban</span></label>
               <label class="form-check mb-0"><input class="form-check-input" type="checkbox" id="asPantau" ${a.waktu_mode ? (a.pantau_tab ? 'checked' : '') : 'checked'}> <span class="form-check-label">Peringatan &amp; catatan bila keluar halaman</span></label>
               <label class="form-check mb-0"><input class="form-check-input" type="checkbox" id="asLayar" ${a.waktu_mode ? (a.layar_penuh ? 'checked' : '') : 'checked'}> <span class="form-check-label">Coba mode layar penuh</span></label></div></div>
-          <div class="form-text exam-opt">Waktu dijaga server (tidak bisa dicurangi lewat browser). Ujian terkumpul otomatis saat waktu habis. Peringatan keluar halaman hanya mengingatkan mahasiswa dan mencatat untuk Anda; tidak menghentikan ujian. Layar penuh bergantung perangkat. Kamera tidak tersedia di aplikasi ini.</div></div></div>
+          <div class="form-text exam-opt">Waktu dijaga server (tidak bisa dicurangi lewat browser). Bila koneksi mahasiswa terputus atau halaman tertutup, waktu dijeda otomatis (maks. 15 menit per mahasiswa) dan terlihat di catatan ujian. Ujian terkumpul otomatis saat waktu habis. Peringatan keluar halaman hanya mengingatkan mahasiswa dan mencatat untuk Anda; tidak menghentikan ujian. Layar penuh bergantung perangkat. Kamera tidak tersedia di aplikasi ini.</div></div></div>
         <div class="col-md-6"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="asRev" ${a.izinkan_revisi ? 'checked' : ''}>
           <label class="form-check-label" for="asRev">Izinkan permintaan revisi</label></div></div>
         <div class="col-md-6"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="asLate" ${a.terima_terlambat ? 'checked' : ''}>
@@ -4675,7 +4675,7 @@ async function acUploadImage(file) {
 // ════════════════════════════════════════════════════════
 // BAGIAN 30: UJIAN BERWAKTU (sisi mahasiswa & catatan untuk dosen)
 // ════════════════════════════════════════════════════════
-const Exam = { v: null, offset: 0, timers: [], away: null, fs: false, fsWanted: false, idx: 0, assignmentId: '', teksTimer: null, listeners: [], done: false, dirtyTeks: false };
+const Exam = { v: null, offset: 0, timers: [], offline: false, frozen: null, beating: false, retry: {}, away: null, fs: false, fsWanted: false, idx: 0, assignmentId: '', teksTimer: null, listeners: [], done: false, dirtyTeks: false };
 
 function fmtClock(sec) { sec = Math.max(0, Math.ceil(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s).padStart(2, '0'); }
 function fmtMenit(detik, perSoal) { return perSoal ? detik + ' detik' : (detik >= 3600 ? Math.floor(detik / 3600) + ' jam' + (detik % 3600 ? ' ' + Math.round(detik % 3600 / 60) + ' menit' : '') : Math.round(detik / 60) + ' menit'); }
@@ -4686,7 +4686,8 @@ function renderExamCard(g, box) {
   const per = u.mode === 'per_soal';
   const rules = [
     per ? `Waktu <b>${u.detik} detik untuk setiap soal</b>. Soal yang habis waktunya terlewati dan tidak bisa dikerjakan kembali.` : `Waktu total <b>${fmtMenit(u.detik)}</b> untuk ${a.tipe_jawaban === 'teks' ? 'menulis jawaban' : 'semua soal'}.`,
-    'Waktu berjalan di server dan <b>tidak berhenti</b> walau halaman ditutup. Kerjakan sampai selesai dalam satu kali duduk.',
+    'Bila koneksi internet terputus atau halaman tertutup, waktu ujian dijeda otomatis (maksimal 15 menit per ujian) dan dilanjutkan saat kamu kembali. Pindah tab atau aplikasi tidak menjeda waktu.',
+    'Pastikan koneksi dan baterai aman, lalu kerjakan sampai selesai dalam satu kali duduk.',
     u.acak_soal && u.jumlah_soal ? 'Urutan soal diacak untuk tiap mahasiswa.' : '', u.acak_opsi && u.jumlah_soal ? 'Urutan pilihan jawaban juga diacak.' : '',
     u.pantau ? 'Bila kamu <b>meninggalkan halaman ujian</b> (pindah tab/aplikasi), peringatan muncul dan kejadiannya <b>tercatat dan terlihat oleh dosen</b>.' : '',
     u.layar_penuh ? 'Ujian akan dicoba dibuka dalam <b>layar penuh</b> (bila perangkatmu mendukung).' : '',
@@ -4715,7 +4716,38 @@ async function startExam(assignmentId, cfg) {
 }
 
 function examNowMs() { return Date.now() + Exam.offset; }
-function examLeft() { const v = Exam.v; const t = v.mode === 'total' ? Date.parse(v.batas) : Date.parse(v.soal_batas); return (t - examNowMs()) / 1000; }
+function examLeft() { const v = Exam.v; if (Exam.offline && Exam.frozen !== null) return Exam.frozen; const t = v.mode === 'total' ? Date.parse(v.batas) : Date.parse(v.soal_batas); return (t - examNowMs()) / 1000; }
+
+/** Koneksi terputus: tampilan waktu dibekukan & soal ditutup. Server menjeda waktu sendiri berdasarkan "detak" yang berhenti. */
+function examSetOffline(on, info) {
+  if (Exam.done || !Exam.v) return;
+  const box = $('#exOffline'), inf = $('#exOffInfo');
+  if (on) { if (!Exam.offline) { Exam.frozen = examLeft(); Exam.offline = true; } if (box) box.classList.remove('d-none'); if (inf && info) inf.textContent = info; }
+  else { Exam.offline = false; Exam.frozen = null; if (box) box.classList.add('d-none'); }
+  const t = $('#exTimer'); if (t) t.classList.toggle('paused', on);
+}
+const EXAM_NET_ERR = /menghubungi server|tidak menjawab|HTTP \d|bukan JSON|Failed to fetch|NetworkError/i;
+/** Detak berkala: memberi tahu server bahwa mahasiswa masih terhubung; juga memulihkan keadaan setelah koneksi kembali. */
+async function examBeat() {
+  const v = Exam.v; if (!v || Exam.done || Exam.beating) return; Exam.beating = true;
+  try {
+    const r = await api('exam.beat', { attempt_id: v.attempt_id }, { timeout: 8000 });
+    if (Exam.done) return;
+    if (r.selesai || (r.status && r.status !== 'berjalan')) { Exam.beating = false; return examFinished(r.selesai ? r : { habis: r.status === 'habis' }); }
+    const wasOff = Exam.offline;
+    Exam.offset = Date.parse(r.server_now) - Date.now();
+    if (r.batas) v.batas = r.batas; if (r.soal_batas) v.soal_batas = r.soal_batas;
+    if (r.jeda_detik !== undefined) v.jeda_detik = r.jeda_detik;
+    if (wasOff) {
+      examSetOffline(false);
+      const pend = Exam.retry; Exam.retry = {};
+      for (const q of Object.keys(pend)) { try { await api('exam.answer', { attempt_id: v.attempt_id, question_id: q, jawaban: pend[q] }); } catch (e) { /* soal sudah lewat */ } }
+      await examSync(); toast('Koneksi tersambung kembali', 'Waktu ujian dilanjutkan.', 'success');
+    } else if (v.mode === 'per_soal' && r.soal_idx !== undefined && r.soal_idx !== v.soal_idx) await examSync();
+  } catch (e) {
+    if (e && EXAM_NET_ERR.test(e.message || '')) examSetOffline(true, 'Menyambungkan kembali… Pastikan internet aktif.');
+  } finally { Exam.beating = false; }
+}
 
 function openExamOverlay(v) {
   closeExamOverlay(true);
@@ -4723,12 +4755,19 @@ function openExamOverlay(v) {
   const ov = document.createElement('div'); ov.id = 'examOverlay'; ov.className = 'exam-overlay'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Ujian: ' + v.judul);
   ov.innerHTML = `<div class="exam-top"><div class="min-w-0"><div class="fw-bold text-truncate">${esc(v.judul)}</div><div class="small-ss text-secondary-ss" id="exInfo"></div></div><div class="exam-timer" id="exTimer" aria-label="Sisa waktu">--:--</div></div>
     ${Exam.fsNote ? `<div class="exam-note small-ss">${esc(Exam.fsNote)}</div>` : ''}<div class="exam-body" id="exBody"></div>
-    <div class="exam-warn d-none" id="exWarn" role="alertdialog" aria-live="assertive"></div>`;
+    <div class="exam-warn d-none" id="exWarn" role="alertdialog" aria-live="assertive"></div>
+    <div class="exam-warn d-none" id="exOffline" role="alert" aria-live="assertive"><div class="exam-warn-card"><div class="result-badge" style="background:var(--warn-soft);color:var(--warn)"><i class="bi bi-wifi-off"></i></div>
+      <h2 class="h5">Koneksi terputus</h2><p class="mb-1">Waktu ujianmu dijeda. Soal ditutup sementara sampai koneksi tersambung kembali.</p><p class="small-ss text-secondary-ss mb-0" id="exOffInfo">Menyambungkan kembali…</p></div></div>`;
   document.body.appendChild(ov); document.body.classList.add('exam-on'); Exam.fsNote = '';
   ov.addEventListener('contextmenu', e => e.preventDefault()); ov.addEventListener('copy', e => e.preventDefault()); ov.addEventListener('cut', e => e.preventDefault());
   window.onbeforeunload = () => 'Ujian sedang berjalan.';
   if (v.pantau) examBindMonitoring();
   Exam.timers.push(setInterval(examTick, 250));
+  Exam.offline = false; Exam.frozen = null; Exam.beating = false; Exam.retry = {};
+  Exam.timers.push(setInterval(examBeat, Math.max(5000, Number(v.beat_ms) || 15000)));
+  const onN = (t, ev, fn) => { t.addEventListener(ev, fn); Exam.listeners.push([t, ev, fn]); };
+  onN(window, 'offline', () => examSetOffline(true));
+  onN(window, 'online', () => examBeat());
   drawExam();
 }
 
@@ -4775,7 +4814,7 @@ function examTick() {
   const left = examLeft(), t = $('#exTimer'); if (!t) return;
   t.textContent = fmtClock(left); t.classList.toggle('low', left <= 60 && v.mode === 'total' || left <= 5);
   if (v.mode === 'per_soal') { const bar = $('#exBar'); if (bar) bar.style.width = Math.max(0, Math.min(100, left / v.durasi * 100)) + '%'; }
-  if (left <= -1.2 && !Exam.syncing) examSync();
+  if (left <= -1.2 && !Exam.syncing && !Exam.offline) examSync();
 }
 async function examSync() {
   Exam.syncing = true;
@@ -4817,7 +4856,10 @@ async function examPick(s, j) {
   Exam.v.terjawab = Exam.v.soal.filter(q => q.jawab !== null).length; const info = $('#exInfo'); if (info && Exam.v.mode === 'total') info.textContent = `${Exam.v.terjawab} dari ${Exam.v.jumlah_soal} soal terjawab`;
   const dot = $(`.exam-map .q-dot:nth-child(${Exam.v.soal.indexOf(s) + 1})`); if (dot) dot.classList.add('ok');
   try { const r = await api('exam.answer', { attempt_id: Exam.v.attempt_id, question_id: s.question_id, jawaban: j }); if (r.selesai) examFinished({ habis: true }); }
-  catch (e) { toast('Jawaban belum tersimpan', 'Periksa koneksi lalu pilih lagi.', 'warning'); }
+  catch (e) {
+    if (EXAM_NET_ERR.test(e.message || '')) { Exam.retry[s.question_id] = j; examSetOffline(true, 'Jawabanmu akan dikirim otomatis begitu tersambung.'); }
+    else toast('Jawaban belum tersimpan', 'Periksa koneksi lalu pilih lagi.', 'warning');
+  }
 }
 function examConfirmFinish() {
   const v = Exam.v, belum = v.soal ? v.soal.filter(q => q.jawab === null).length : 0;
@@ -4874,12 +4916,12 @@ function examFinished(r) {
 
 /** Catatan ujian untuk dosen di modal penilaian. */
 function examLogHtml(u) {
-  const x = u.ujian, TIPE = { keluar_tab: 'Pindah tab / aplikasi', keluar_layar_penuh: 'Keluar layar penuh', jendela_tidak_fokus: 'Jendela tidak fokus' };
+  const x = u.ujian, TIPE = { keluar_tab: 'Pindah tab / aplikasi', keluar_layar_penuh: 'Keluar layar penuh', jendela_tidak_fokus: 'Jendela tidak fokus', terputus: 'Koneksi terputus / halaman ditutup (waktu dijeda)' };
   const dur = x.mulai && x.selesai ? Math.max(0, Math.round((Date.parse(x.selesai) - Date.parse(x.mulai)) / 1000)) : null;
   return `<div class="ss-card ss-card-tight mb-3" style="background:var(--surface-2)"><div class="d-flex flex-wrap align-items-center gap-2 mb-1"><b class="small-ss"><i class="bi bi-stopwatch"></i> Catatan ujian berwaktu</b>
-      ${x.jumlah_keluar ? badge(x.jumlah_keluar + '× keluar halaman', 'b-warn', 'bi-exclamation-triangle') : badge('Tidak ada pelanggaran tercatat', 'b-ok', 'bi-check')}</div>
+      ${x.jumlah_keluar ? badge(x.jumlah_keluar + '× keluar halaman', 'b-warn', 'bi-exclamation-triangle') : badge('Tidak ada pelanggaran tercatat', 'b-ok', 'bi-check')}${x.jeda_n ? ' ' + badge(x.jeda_n + '× terputus · dijeda ' + fmtDur(x.jeda_detik), 'b-muted', 'bi-wifi-off') : ''}</div>
     <div class="small-ss text-secondary-ss">Status: ${esc(x.status === 'habis' ? 'terkumpul otomatis (waktu habis)' : x.status)}${dur !== null ? ' · lama mengerjakan ' + esc(fmtDur(dur)) : ''}${x.detik_keluar ? ' · total di luar halaman ' + esc(fmtDur(x.detik_keluar)) : ''}</div>
-    ${x.kejadian.length ? `<ul class="small-ss mb-1 mt-1 ps-3">${x.kejadian.map(k => `<li>${esc(fmtTime(k.t))} — ${esc(TIPE[k.tipe] || k.tipe)}${k.detik ? ', ' + k.detik + ' detik' : ''}</li>`).join('')}</ul><div class="form-text">Pencatatan hanyalah petunjuk, bukan bukti. Notifikasi atau telepon masuk di HP juga bisa tercatat.</div>` : ''}
+    ${x.kejadian.length ? `<ul class="small-ss mb-1 mt-1 ps-3">${x.kejadian.map(k => `<li>${esc(fmtTime(k.t))} — ${esc(TIPE[k.tipe] || k.tipe)}${k.detik ? ', ' + (k.tipe === 'terputus' ? 'dijeda ' : '') + k.detik + ' detik' : ''}</li>`).join('')}</ul><div class="form-text">Pencatatan hanyalah petunjuk, bukan bukti. Notifikasi atau telepon masuk di HP juga bisa tercatat. Jeda koneksi tidak dihitung sebagai pelanggaran.</div>` : ''}
     <button type="button" class="btn btn-ghost btn-sm mt-1" id="exReset" onclick="examResetArm('${esc(x.attempt_id)}')"><i class="bi bi-arrow-counterclockwise"></i> Izinkan mengulang</button></div>`;
 }
 let _resetArmed = false;

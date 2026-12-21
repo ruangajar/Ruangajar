@@ -584,6 +584,7 @@ body.exam-on { overflow: hidden; }
 .exam-overlay { position: fixed; inset: 0; z-index: 3000; background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
 .exam-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .exam-timer { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 1.5rem; padding: 6px 16px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); min-width: 96px; text-align: center; }
+.exam-timer.paused { opacity: .55; animation: none; }
 .exam-timer.low { background: var(--bad-soft); color: var(--bad); animation: exPulse 1s ease-in-out infinite; }
 @keyframes exPulse { 50% { opacity: .55; } }
 .exam-note { padding: 6px 18px; background: var(--warn-soft); color: var(--warn); }
