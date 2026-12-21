@@ -3412,9 +3412,16 @@ async function startCheckin(payload) {
   Absen.busy = true;
   stopAbsenMedia();
   if (navigator.vibrate) navigator.vibrate(60);
-  container().innerHTML = absenFrame(2, `<div class="text-center py-4"><div class="spinner-ring mx-auto mb-3"></div><b>${payload.kode ? 'Memeriksa kode…' : 'Memeriksa QR…'}</b></div>`);
+  container().innerHTML = absenFrame(2, `<div class="text-center py-4"><div class="spinner-ring mx-auto mb-3"></div><b id="absenMsg">${payload.kode ? 'Memeriksa kode…' : 'Memeriksa QR…'}</b></div>`);
   try {
-    const r = await api('att.scan', payload, { retries: 2 });
+    let r;
+    for (let i = 0; ; i++) {      // server sibuk (banyak yang absen bersamaan) → coba lagi otomatis, mahasiswa tidak perlu menekan ulang
+      try { r = await api('att.scan', payload, { retries: 2 }); break; }
+      catch (e) {
+        if (i < 3 && /sedang sibuk/i.test(e.message || '')) { const m = $('#absenMsg'); if (m) m.textContent = 'Menunggu giliran…'; await new Promise(res => setTimeout(res, 1200 + Math.random() * 1800)); continue; }
+        throw e;
+      }
+    }
     SWR.clear();
     showAbsenResult(true, r.nama_kelas + ' — ' + r.pertemuan, r);
   } catch (e) {
