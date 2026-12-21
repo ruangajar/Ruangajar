@@ -2859,9 +2859,10 @@ async function renderAbsensiTab(body, d) {
 
 function drawAbsensiTab(body, d, ov) {
   const ro = d.access.archived, pjOnly = !!ov.pj_only;
-  AppState.attPjOnly = pjOnly;
+  AppState.attPjOnly = pjOnly; AppState.attOv = ov;
   const today = new Date().toISOString().slice(0, 10);
-  const defMeeting = (ov.meetings.find(m => m.tanggal === today) || ov.meetings.find(m => !m.jumlah_sesi) || ov.meetings[ov.meetings.length - 1] || {}).meeting_id;
+  const openMeetings = pjOnly ? ov.meetings.filter(m => m.izin_pj) : ov.meetings;      // PJ hanya melihat pertemuan yang diizinkan dosen
+  const defMeeting = (openMeetings.find(m => m.tanggal === today) || openMeetings.find(m => !m.jumlah_sesi) || openMeetings[openMeetings.length - 1] || {}).meeting_id;
   const open = ov.sesi_terbuka;
   const openM = open ? ov.meetings.find(m => m.meeting_id === open.meeting_id) : null;
   if (open) AppState.sessionTitles[open.session_id] = d.cls.nama_kelas + (openM ? ' — ' + openM.judul : '');
@@ -2869,20 +2870,22 @@ function drawAbsensiTab(body, d, ov) {
   body.innerHTML = `
     <div class="row g-3 mb-3"><div class="col-lg-6">
       ${open ? `<div class="ss-card highlight-card h-100">
-          <h3 class="mb-1"><span class="live-dot"></span>Sesi absensi ${open.mode === 'daring' ? 'daring' : 'luring'} berlangsung</h3>
+          <h3 class="mb-1"><span class="live-dot"></span>Sesi absensi ${open.mode === 'daring' ? 'daring' : 'luring'} berlangsung ${open.oleh_pj ? badge('Dibuka oleh PJ', 'b-info', 'bi-person-check') : ''}</h3>
           <p class="small-ss mb-3">${esc(openM ? openM.judul : '')} — dibuka ${esc(fmtTime(open.waktu_buka))}${open.mode === 'daring' ? ' — memakai kode 6 angka' : ' — mahasiswa memindai QR di layar'}</p>
           <div class="d-flex flex-wrap gap-2">
-            <button class="btn btn-ink" onclick="openProjector('${open.session_id}')"><i class="bi bi-qr-code"></i> Tampilkan ${open.mode === 'daring' ? 'kode & QR' : 'QR'}</button>
+            ${open.bisa_operasi ? `<button class="btn btn-ink" onclick="openProjector('${open.session_id}')"><i class="bi bi-qr-code"></i> Tampilkan ${open.mode === 'daring' ? 'kode & QR' : 'QR'}</button>` : ''}
             <button class="btn btn-soft" onclick="openAttMeeting('${open.meeting_id}')"><i class="bi bi-list-check"></i> Rekap langsung</button>
-            <button class="btn btn-danger-soft" onclick="closeAttSession('${open.session_id}')"><i class="bi bi-stop-circle"></i> Tutup sesi</button></div>
+            ${open.bisa_operasi || (pjOnly && open.oleh_pj) ? `<button class="btn btn-danger-soft" onclick="closeAttSession('${open.session_id}')"><i class="bi bi-stop-circle"></i> Tutup sesi</button>` : ''}</div>
+          ${open.bisa_operasi ? '' : '<p class="small-ss mt-2 mb-0" style="color:var(--warn)"><i class="bi bi-hourglass-bottom"></i> Izin dosen untuk pertemuan ini sudah berakhir. QR tidak dapat ditampilkan lagi; minta dosen memperpanjang izin.</p>'}
           <p class="small-ss text-secondary-ss mt-3 mb-0">Saat sesi ditutup, mahasiswa yang belum absen otomatis tercatat Alpa. Sesi dapat dibuka ulang untuk yang terlambat.</p></div>`
       : `<div class="ss-card h-100"><div class="card-head"><h2>Buka sesi absensi</h2></div>
-          ${ov.meetings.length && !ro ? `<form id="openAtt" class="row g-2">
+          ${pjOnly && !ro && !openMeetings.length ? `<div class="answer-box small-ss" style="white-space:normal"><i class="bi bi-shield-lock"></i> Menunggu izin dosen. Absensi hanya dapat dibuka PJ atas izin dosen untuk pertemuan tertentu, dalam jangka waktu terbatas. Bila dosen berhalangan hadir, dosen akan mengizinkan Anda dan Anda mendapat notifikasi.</div>`
+          : openMeetings.length && !ro ? `<form id="openAtt" class="row g-2">
             <div class="col-12"><div class="seg" style="margin-bottom:4px" role="radiogroup" aria-label="Mode kelas">
               <button type="button" class="active" data-mode="luring"><i class="bi bi-building"></i> Luring (di kelas)</button>
               <button type="button" data-mode="daring"><i class="bi bi-camera-video"></i> Daring (online)</button></div></div>
             <div class="col-12"><label class="form-label" for="oaMeet">Pertemuan</label>
-              <select class="form-select" id="oaMeet">${ov.meetings.map(m => `<option value="${m.meeting_id}" ${m.meeting_id === defMeeting ? 'selected' : ''}>${esc(m.judul)}${m.tanggal ? ' — ' + esc(fmtDate(m.tanggal)) : ''}${m.jumlah_sesi ? ' (sudah ' + m.jumlah_sesi + ' sesi)' : ''}</option>`).join('')}</select></div>
+              <select class="form-select" id="oaMeet">${openMeetings.map(m => `<option value="${m.meeting_id}" ${m.meeting_id === defMeeting ? 'selected' : ''}>${esc(m.judul)}${m.tanggal ? ' — ' + esc(fmtDate(m.tanggal)) : ''}${m.jumlah_sesi ? ' (sudah ' + m.jumlah_sesi + ' sesi)' : ''}${pjOnly ? ' — izin s.d. ' + esc(fmtTime(m.izin_pj)) : ''}</option>`).join('')}</select></div>
             <div class="col-12" id="oaBtnCol"><button class="btn btn-ink w-100" type="submit" data-loading="Membuka sesi…"><i class="bi bi-play-circle"></i> Buka sesi</button></div>
             <div class="col-12 form-text" id="oaHint">Luring: mahasiswa memindai QR yang tampil di layar kelas. Tanpa lokasi dan tanpa foto.</div></form>`
           : `<p class="small-ss text-secondary-ss mb-0">${ro ? 'Kelas diarsipkan.' : 'Tambahkan pertemuan di Timeline terlebih dahulu.'}</p>`}</div>`}
@@ -2894,10 +2897,10 @@ function drawAbsensiTab(body, d, ov) {
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2"><div class="seg" id="attViewSeg" role="tablist" aria-label="Tampilan rekap"><button type="button" role="tab" data-v="pertemuan" class="active">Per pertemuan</button><button type="button" role="tab" data-v="mahasiswa">Rekap per mahasiswa</button></div>
       <span class="small-ss text-secondary-ss" id="attViewHint">${pjOnly ? 'Klik Rekap untuk memantau kehadiran. Bila ada yang keliru, ajukan koreksi ke dosen.' : 'Klik Rekap untuk melihat dan mengoreksi status mahasiswa'}</span></div>
     <div id="attByMeeting">${ov.meetings.length ? `<div class="table-wrap"><table class="table-ss"><thead><tr><th>Pertemuan</th><th>Hadir</th><th>Terlambat</th><th>Izin/Sakit</th><th>Alpa</th><th>Dosen</th><th></th></tr></thead><tbody>
-      ${ov.meetings.map(m => `<tr><td><div class="fw-600">${esc(m.judul)}</div><div class="small-ss text-secondary-ss">${m.tanggal ? esc(fmtDate(m.tanggal)) : '-'} ${m.terbuka ? badge('Berlangsung', 'b-ok') : ''}</div></td>
+      ${ov.meetings.map(m => `<tr><td><div class="fw-600">${esc(m.judul)}</div><div class="small-ss text-secondary-ss">${m.tanggal ? esc(fmtDate(m.tanggal)) : '-'} ${m.terbuka ? badge('Berlangsung', 'b-ok') : ''} ${m.izin_pj ? badge('PJ diizinkan s.d. ' + fmtTime(m.izin_pj), 'b-info', 'bi-person-check') : ''}</div></td>
         <td class="tabular">${m.rekap.hadir}</td><td class="tabular">${m.rekap.terlambat}</td><td class="tabular">${m.rekap.izin + m.rekap.sakit}</td><td class="tabular">${m.rekap.alpa}</td>
         <td>${lectBadge(m.dosen)}</td>
-        <td class="text-end"><button class="btn btn-soft btn-sm" onclick="openAttMeeting('${m.meeting_id}')">${pjOnly ? 'Rekap' : 'Rekap & koreksi'}</button></td></tr>`).join('')}</tbody></table></div>`
+        <td class="text-end text-nowrap">${ov.is_owner && ov.ada_pj && !ro ? `<button class="btn btn-ghost btn-sm" onclick="openDelegatePj('${m.meeting_id}')" title="Izinkan PJ membuka absensi pertemuan ini"><i class="bi bi-person-check"></i> ${m.izin_pj ? 'Izin PJ' : 'Izinkan PJ'}</button> ` : ''}<button class="btn btn-soft btn-sm" onclick="openAttMeeting('${m.meeting_id}')">${pjOnly ? 'Rekap' : 'Rekap & koreksi'}</button></td></tr>`).join('')}</tbody></table></div>`
       : emptyState('Belum ada pertemuan', 'Absensi dibuka per pertemuan di Timeline.')}</div><div id="attByStudent" class="d-none"></div>
     <div id="attClaims" class="mt-4"></div>`;
   loadAttClaims(d);
@@ -2976,6 +2979,22 @@ async function printAttendancePdf(btn) {
   await withBtn(btn, async () => {
     try { showReportModal(await api('report.attendancePdf', { class_id: AppState.params.class_id })); } catch (e) { toastErr(e); }
   });
+}
+
+/** Dosen mengizinkan PJ membuka absensi pada satu pertemuan untuk waktu terbatas. */
+function openDelegatePj(meetingId) {
+  const ov = (AppState.attOv || {}), m = (ov.meetings || []).find(x => x.meeting_id === meetingId); if (!m) return;
+  openModal({
+    title: 'Izinkan PJ membuka absensi — ' + m.judul,
+    body: `<p class="small-ss text-secondary-ss">Gunakan ini bila Anda berhalangan hadir. PJ hanya dapat membuka absensi untuk pertemuan ini selama waktu yang Anda pilih. Setiap pembukaan oleh PJ tercatat dan Anda mendapat notifikasi.</p>
+      ${m.izin_pj ? `<div class="answer-box small-ss mb-2" style="white-space:normal"><i class="bi bi-person-check"></i> Izin aktif sampai ${esc(fmtTime(m.izin_pj))}.</div>` : ''}
+      <label class="form-label" for="dgMenit">${m.izin_pj ? 'Perpanjang / atur ulang selama' : 'Izinkan selama'}</label>
+      <select class="form-select" id="dgMenit"><option value="60">1 jam</option><option value="120">2 jam</option><option value="180" selected>3 jam</option><option value="360">6 jam</option><option value="720">12 jam</option></select>`,
+    footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Batal</button>${m.izin_pj ? '<button class="btn btn-danger-soft" id="dgCabut">Cabut izin</button>' : ''}<button class="btn btn-ink" id="dgOk" data-loading="Menyimpan…"><i class="bi bi-person-check"></i> Izinkan PJ</button>`
+  });
+  const save = async (menit, msg) => { try { await api('att.delegate', { meeting_id: meetingId, menit }); closeModal(); toast(msg, menit ? 'PJ mendapat notifikasi.' : '', 'success'); loadClassTab('absensi'); } catch (e) { toastErr(e); } };
+  $('#dgOk').onclick = e => withBtn(e.currentTarget, () => save(Number($('#dgMenit').value), 'PJ diizinkan membuka absensi'));
+  const c = $('#dgCabut'); if (c) c.onclick = () => save(0, 'Izin PJ dicabut');
 }
 
 async function closeAttSession(sessionId) {
